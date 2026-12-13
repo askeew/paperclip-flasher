@@ -286,8 +286,9 @@ class Device:
     def _install(self, root, password, backup_dir, progress=print):
         root = Path(root)
         info = self.inspect()
-        if self.command('test -f /usr/config/paperclip/halted.json && echo halted; true').strip() == 'halted':
-            raise RuntimeError('The miner has an active safety stop. Inspect its cooling and resolve the stop in the dashboard before installing. No installation files were changed.')
+        stopped = self.command('test -f /usr/config/paperclip/halted.json && echo halted; true').strip() == 'halted'
+        if stopped:
+            self._check_stopped()
         binary = (root / 'build/paperclip-controller').read_bytes()
         if binary[:4] != b'\x7fELF':
             raise RuntimeError('Missing ARM controller build')
@@ -301,6 +302,11 @@ class Device:
             raise RuntimeError('Recover the interrupted tuning change before upgrading')
         progress('Saving a private recovery backup…')
         backup = self.backup(backup_dir)
+
+        if stopped:
+            return self._update_stopped(root, binary, info['firmware'], backup, progress)
+        if self.command('test ! -f /usr/config/paperclip/halted.json && echo clear').strip() != 'clear':
+            raise RuntimeError('Safety status changed. Check the dashboard before installing.')
 
         init = startup_config((backup / 'etc/inittab').read_text(encoding='utf-8'), info['firmware'])
         self.installation_started = True
@@ -353,4 +359,49 @@ class Device:
         if not ready:
             raise RuntimeError('Files were installed, but dashboard startup could not be confirmed. Mining has not been verified.')
         progress('Installed. Configure mining pools at http://' + self.host + '/ . Recovery backup: ' + str(backup))
+
+    def _check_stopped(self):
+        check = ('cd /usr/config/paperclip && test -s halted.json && test ! -e restart-once.json '
+                 '&& test ! -e pending.json && test -x supervisor.sh && test -s config.json '
+                 '&& test -s approved.json && test -x controller && echo stopped')
+        if self.command(check).strip() != 'stopped':
+            raise RuntimeError('Could not verify the active safety stop. No restart requested.')
+        state = self._api_once('/api/status')
+        if (not isinstance(state, dict) or state.get('version') not in ('0.1.4','0.1.5')
+                or state.get('halted') is not True or state.get('restart_queued') is not False
+                or state.get('pending') is not None):
+            raise RuntimeError('Cannot verify a stopped Paperclip 0.1.4 or 0.1.5 controller. Check the dashboard.')
+
+    def _update_stopped(self, root, binary, firmware, backup, progress):
+        # Only replace the supervised controller and UI. Do not reapply a power
+        # plan, switch algorithms, touch the stop record or wake the engine.
+        self._check_stopped()
+        progress('Updating the dashboard only. Mining will stay stopped.')
+        self.installation_started = True
+        remount = firmware in READ_ONLY_FIRMWARES
+        if remount:
+            self.command('mount -o remount,rw /')
+        try:
+            for asset in (root / 'controller/web').iterdir():
+                self.write('/root/yottamc/' + asset.name, asset.read_bytes(), 0o644)
+            self.write('/usr/config/paperclip/controller', binary, 0o700)
+        finally:
+            if remount:
+                self.command('sync; mount -o remount,ro /')
+        # Existing supervisor relaunches only its own controller. The
+        # executable of the previous process now has the deleted suffix.
+        self.command('cd /usr/config/paperclip && test -s halted.json && test ! -e restart-once.json '
+                     '&& for p in $(pidof controller); do '
+                     'if [ "$(readlink /proc/$p/exe)" = "/usr/config/paperclip/controller (deleted)" ]; '
+                     'then kill -TERM "$p"; fi; done')
+        for _ in range(20):
+            time.sleep(2)
+            try:
+                state = self._api_once('/api/status')
+            except (OSError, paramiko.SSHException, http.client.HTTPException, ValueError, RuntimeError):
+                continue
+            if state.get('version') == '0.1.5' and state.get('halted') is True and state.get('read_only') is True:
+                progress('Dashboard updated. Mining remains stopped. Unlock to edit pools. Backup: ' + str(backup))
+                return
+        raise RuntimeError('Could not confirm the updated dashboard. Check the safety stop before continuing.')
         return backup

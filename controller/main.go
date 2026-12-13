@@ -375,7 +375,9 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 		c.restartStopped(w, r)
 		return
 	}
-	if c.readOnly && (r.Method != "GET" || r.URL.Path != "/api/status") {
+	poolRecovery := c.readOnly && c.halted && c.firmware != "" && c.cfg.FallbackPassword == "" && (r.Method == "GET" && r.URL.Path == "/api/pool-status" ||
+		r.Method == "POST" && (r.URL.Path == "/api/login" || r.URL.Path == "/api/pool-edit" || r.URL.Path == "/api/logout"))
+	if c.readOnly && !poolRecovery && (r.Method != "GET" || r.URL.Path != "/api/status") {
 		jsonReply(w, 503, map[string]string{"error": "Safety stop retained. Stock controller unavailable."})
 		return
 	}
@@ -441,27 +443,30 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		jsonReply(w, 200, map[string]any{"version": "0.1.4", "fan_rpm": rpm, "stop_at": stop.At, "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "restart_queued": c.restartQueued, "read_only": c.readOnly, "tuning_ready": c.tuningReady(), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
+		jsonReply(w, 200, map[string]any{"version": "0.1.5", "fan_rpm": rpm, "stop_at": stop.At, "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "restart_queued": c.restartQueued, "read_only": c.readOnly, "tuning_ready": c.tuningReady(), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
 		return
 	}
 	cookie, e := r.Cookie("paperclip")
 	if r.Method == "GET" && r.URL.Path == "/api/pool-status" {
-		b, err := c.native("GET", "/mcb/pools", nil, false)
-		if err != nil {
-			jsonReply(w, 502, map[string]string{"error": "Pool settings unavailable"})
-			return
+		session := ""
+		if e == nil && time.Now().Before(c.sessions[cookie.Value].Expires) {
+			session = cookie.Value
 		}
-		pools, err := publicPools(poolTelemetry(b))
-		if err != nil {
-			jsonReply(w, 502, map[string]string{"error": "Invalid pool settings"})
-			return
-		}
-		editable := e == nil && time.Now().Before(c.sessions[cookie.Value].Expires)
-		jsonReply(w, 200, map[string]any{"pools": pools, "editable": editable})
+		c.poolView(w, session)
 		return
 	}
 	if e != nil || time.Now().After(c.sessions[cookie.Value].Expires) {
 		jsonReply(w, 401, map[string]string{"error": "Unlock with your miner password first"})
+		return
+	}
+	if r.URL.Path == "/api/pool-edit" && r.Method == "POST" {
+		c.editPools(w, r, cookie.Value)
+		return
+	}
+	if r.URL.Path == "/api/logout" && r.Method == "POST" {
+		delete(c.sessions, cookie.Value)
+		http.SetCookie(w, &http.Cookie{Name: "paperclip", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		jsonReply(w, 200, map[string]bool{"ok": true})
 		return
 	}
 	if c.settings(w, r) {

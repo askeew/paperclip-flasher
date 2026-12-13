@@ -93,6 +93,10 @@ func (c *Controller) restoreNetwork() error {
 }
 func (c *Controller) settings(w http.ResponseWriter, r *http.Request) bool {
 	path := strings.TrimPrefix(r.URL.Path, "/api/")
+	if c.halted && (path == "pools" || path == "pool-add" || path == "pool-delete") {
+		jsonReply(w, 409, map[string]string{"error": "Reload the dashboard to edit saved pools while stopped"})
+		return true
+	}
 	if path == "diagnostics" && r.Method == "GET" {
 		name := r.URL.Query().Get("kind")
 		allowed := map[string]bool{"kmsg": true, "syslog": true, "psinfo": true, "meminfo": true, "vsinfo": true, "minerinfo": true, "minersyslog": true, "monitorlog": true, "icinfo": true, "minerhistory": true}
@@ -158,7 +162,7 @@ func (c *Controller) settings(w http.ResponseWriter, r *http.Request) bool {
 	}
 	var body json.RawMessage
 	switch path {
-	case "network", "network-confirm", "wifi", "pool-add", "pool-delete", "pools", "cloud", "rgb", "identify", "password", "reboot", "logout":
+	case "network", "network-confirm", "wifi", "pool-add", "pool-delete", "pools", "cloud", "rgb", "identify", "password", "reboot":
 	default:
 		return false
 	}
@@ -338,11 +342,6 @@ func (c *Controller) settings(w http.ResponseWriter, r *http.Request) bool {
 		} else {
 			_, e = c.native("PUT", "/mcb/restart", map[string]any{}, true)
 		}
-	case "logout":
-		if cookie, e := r.Cookie("paperclip"); e == nil {
-			delete(c.sessions, cookie.Value)
-		}
-		http.SetCookie(w, &http.Cookie{Name: "paperclip", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	}
 	if e == nil && (path == "pool-add" || path == "pool-delete" || path == "pools") {
 		c.engineGrace = time.Now().Add(90 * time.Second)
