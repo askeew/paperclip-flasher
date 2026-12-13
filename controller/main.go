@@ -215,6 +215,13 @@ func (c *Controller) stop(reason string) {
 	log.Print("Mining stopped: ", c.message)
 	c.fans(100)
 }
+func readFanRPM(i int) (int, error) {
+	b, err := os.ReadFile(fmt.Sprintf("/sys/class/fans/fan%d/rpm", i))
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(string(b)))
+}
 func (c *Controller) fans(level int) {
 	for i := 0; i < 2; i++ {
 		_ = os.WriteFile(fmt.Sprintf("/sys/class/fans/fan%d/lvl", i), []byte(strconv.Itoa(level)), 0600)
@@ -299,13 +306,7 @@ func (c *Controller) safety() {
 	c.fans(duty)
 	d["fan_duty"] = duty
 	for i := 0; i < 2; i++ {
-		readRPM := func() (int, error) {
-			b, e := os.ReadFile(fmt.Sprintf("/sys/class/fans/fan%d/rpm", i))
-			if e != nil {
-				return 0, e
-			}
-			return strconv.Atoi(strings.TrimSpace(string(b)))
-		}
+		readRPM := func() (int, error) { return readFanRPM(i) }
 		if !fanReady(readRPM, rising || time.Now().Before(c.engineGrace), time.Sleep, duty) {
 			if c.pending != nil {
 				_ = c.rollback("Fan RPM fault")
@@ -422,7 +423,20 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if r.Method == "GET" && r.URL.Path == "/api/status" {
-		jsonReply(w, 200, map[string]any{"version": "0.1.3", "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "read_only": c.readOnly, "trial_wait": c.trialWait(time.Now()), "seconds_left": max(0, int(time.Until(c.deadline).Seconds())), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
+		var rpm [2]*int
+		var stop struct {
+			At string `json:"at"`
+		}
+		if c.readOnly {
+			b, _ := os.ReadFile(filepath.Join(c.dir, "halted.json"))
+			_ = json.Unmarshal(b, &stop)
+			for i := range rpm {
+				if value, err := readFanRPM(i); err == nil && value >= 0 {
+					rpm[i] = &value
+				}
+			}
+		}
+		jsonReply(w, 200, map[string]any{"version": "0.1.3", "fan_rpm": rpm, "stop_at": stop.At, "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "read_only": c.readOnly, "trial_wait": c.trialWait(time.Now()), "seconds_left": max(0, int(time.Until(c.deadline).Seconds())), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
 		return
 	}
 	cookie, e := r.Cookie("paperclip")

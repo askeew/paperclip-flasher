@@ -9,7 +9,7 @@ nav{max-width:1250px;margin:auto;padding:16px 24px;display:flex;gap:8px;overflow
 
 footer{flex-wrap:wrap}footer .support-link{margin-left:auto;text-underline-offset:3px;white-space:nowrap}
 @font-face{font-family:Manrope;src:url(/manrope.woff2) format('woff2');font-weight:200 800;font-display:swap}
-:root{color-scheme:light;--bg:#faf7f0;--text:#0c233c;--muted:#435468;--accent:#ff6426;--line:#dcdcd5;--band:#0c233c;--link:#ac3c0c;--panel:#fffcf7;--hover:#fff1e5}
+:root,:root[data-theme=light]{color-scheme:light;--bg:#faf7f0;--text:#0c233c;--muted:#435468;--accent:#ff6426;--line:#dcdcd5;--band:#0c233c;--link:#ac3c0c;--panel:#fffcf7;--hover:#fff1e5}
 :root[data-theme=dark]{color-scheme:dark;--bg:#10273f;--text:#fff9ed;--muted:#c0cedd;--line:#395067;--band:#071a30;--link:#ff9662;--panel:#142e49;--hover:#213c56}
 body{font:500 16px/1.5 Manrope,Arial,sans-serif}
 header,nav,main{width:min(86%,1260px);margin:auto;padding:0;max-width:none}

@@ -1,4 +1,28 @@
 const $=id=>document.getElementById(id);let initialized=false,busy=false,revision=0,wasPending=false;
+let readOnly=null;
+function updateAccess(s){
+ const stopped=!!s.read_only;
+ if(stopped){
+  for(let i=0;i<2;i++){
+   const rpm=s.fan_rpm?.[i];
+   $('rpm-'+i).textContent=Number.isFinite(rpm)?rpm+' RPM':'—';
+  }
+  $('saved-clock').textContent=s.approved.clock+' MHz';
+  $('saved-voltage').textContent=(s.approved.millivolts/1000).toFixed(3)+' V';
+  $('saved-version').textContent=s.version||'—';
+  $('stop-time').textContent=s.stop_at?new Date(s.stop_at).toLocaleString():'—';
+ }
+ if(readOnly===stopped)return;
+ readOnly=stopped;
+ document.querySelector('nav').hidden=stopped;
+ $('unlock').hidden=stopped;
+ $('stop-panel').hidden=!stopped;
+ if(stopped){
+   $('login').close();
+   $('feedback').hidden=true;
+ }
+ window.dispatchEvent(new Event('miner-access'));
+}
 function fanRange(){
  const slider=$('fan');
  slider.min=$('mode').value==='curve'?40:80;
@@ -31,8 +55,9 @@ $('confirm').onclick=()=>action(()=>api('confirm',{}));$('revert').onclick=()=>a
 $('resume').onclick=()=>action(()=>api('resume',{}));
 
 async function refresh(){const request=++revision;try{const s=await api('status'),d=s.stale||s.halted?{}:(s.device||{});if(request!==revision)return;
+ updateAccess(s);
  document.body.dataset.state=s.halted?'stopped':s.pending?'trial':'normal';
- $('notice').textContent=s.read_only?'Safety stop · '+s.message+' Stock controller unavailable. Read-only mode.':(s.stale&&!s.halted?'Telemetry is updating. ':'')+s.message;
+ $('notice').textContent=s.read_only?s.message:(s.stale&&!s.halted?'Telemetry is updating. ':'')+s.message;
 
  $('resume').hidden=!s.halted||s.read_only;
  $('unlock').disabled=!!s.read_only;
@@ -61,10 +86,10 @@ async function refresh(){const request=++revision;try{const s=await api('status'
  }catch(e){if(request!==revision)return;
  $('connection').textContent='Offline';
  document.body.dataset.state='stopped';
- for(const id of ['hash','temp','shares','errors','actual-clock','actual-voltage','actual-rpm','actual-duty','error-count','fans','live-tuning'])$(id).textContent='—';
+ for(const id of ['rpm-0','rpm-1','hash','temp','shares','errors','actual-clock','actual-voltage','actual-rpm','actual-duty','error-count','fans','live-tuning'])$(id).textContent='—';
  $('confirm').disabled=true;
  $('tuning').querySelector('button').disabled=true;
- $('notice').textContent='Miner disconnected. Pending trials revert on the device automatically.'}}
+ $('notice').textContent=readOnly?'Connection lost. Fan readings are unavailable.':'Miner disconnected. Pending trials revert on the device automatically.'}}
 
 let series=[];
 function drawHistory(){
@@ -92,6 +117,7 @@ function drawHistory(){
 }
 $('range').onchange=drawHistory;
 async function history(){
+ if(readOnly!==false)return;
  try{
   const raw=await api('history');
   series=Array.isArray(raw)?raw.slice(-288).map(v=>typeof v==='string'&&v.trim()?Number(v):v):[];
@@ -106,6 +132,9 @@ async function poll(fn,ms){
  await fn();
  setTimeout(()=>poll(fn,ms),ms);
 }
-poll(refresh,3000);
-poll(history,15000);
+window.addEventListener('DOMContentLoaded',async()=>{
+ await refresh();
+ setTimeout(()=>poll(refresh,3000),3000);
+ poll(history,15000);
+});
 

@@ -9,13 +9,21 @@ const poolsCard=document.createElement('section');poolsCard.className='card spac
 $('pool-unlock').onclick=()=>$('login').showModal();
 let poolData=[],poolsEditable=false,wifiData={},cloudData={};
 function pageName(){const p=location.hash.slice(1);return ['mining','network','system','diagnostics'].includes(p)?p:'overview'}
-async function loadPage(){const page=pageName();document.querySelector("h1").textContent=({overview:"Mining overview",mining:"Mining & performance",network:"Network connections",system:"Device settings",diagnostics:"Miner diagnostics"})[page];document.querySelectorAll('[data-page]').forEach(el=>el.hidden=el.dataset.page!==page);document.querySelectorAll('nav a').forEach(el=>el.setAttribute('aria-current',el.hash==='#'+page?'page':'false'));try{
+async function loadPage(){
+ if(readOnly===null)return;
+ if(readOnly){
+   document.querySelector('h1').textContent='Mining stopped';
+   document.querySelectorAll('[data-page]').forEach(el=>el.hidden=true);
+   return;
+ }
+ const page=pageName();document.querySelector("h1").textContent=({overview:"Mining overview",mining:"Mining & performance",network:"Network connections",system:"Device settings",diagnostics:"Miner diagnostics"})[page];document.querySelectorAll('[data-page]').forEach(el=>el.hidden=el.dataset.page!==page);document.querySelectorAll('nav a').forEach(el=>el.setAttribute('aria-current',el.hash==='#'+page?'page':'false'));try{
  if(page==='mining')await loadPools();
  if(page==='network'){const n=await api('network');$('dhcp').checked=n.useDHCP;$('auto-dns').checked=n.useAuto;for(const [id,k]of [['ip','IPv4addr'],['mask','Subnetmask'],['gateway','Router'],['dns1','DNS1'],['dns2','DNS2']])$(id).value=n.setIP?.[k]||'';networkFields();await loadWifi()}
  if(page==='system'){const v=await api('system');$('system-info').textContent=Object.entries(v).map(([k,v])=>`${k}: ${v}`).join('\n');const settings=await api('device-settings');$('identify').checked=settings.ledcontrol;cloudData=await api('cloud');$('cloud-enable').checked=cloudData.enable;$('cloud-key').value=cloudData.userkey||'';try{const rgb=await api('rgb');$('rgb-panel').hidden=!rgb;if(rgb)$('rgb-json').value=JSON.stringify(rgb,null,2)}catch(e){$('rgb-panel').hidden=true}}
  if(page==='diagnostics')await diagnostic();
  }catch(e){$('feedback').textContent=e.message;$('feedback').hidden=false}}
-window.addEventListener('hashchange',loadPage);loadPage();
+window.addEventListener('hashchange',loadPage);
+window.addEventListener('miner-access',loadPage);
 function networkFields(){for(const id of ['ip','mask','gateway'])$(id).disabled=$('dhcp').checked;for(const id of ['dns1','dns2'])$(id).disabled=$('auto-dns').checked}
 $('dhcp').onchange=networkFields;$('auto-dns').onchange=networkFields;
 $('network-form').onsubmit=e=>{e.preventDefault();if(!confirm('Apply network changes? Reconnect at the new address and confirm within two minutes, or the previous network settings will be restored.'))return;action(async()=>{const setIP={};for(const[id,k]of [['ip','IPv4addr'],['mask','Subnetmask'],['gateway','Router'],['dns1','DNS1'],['dns2','DNS2']])if($(id).value)setIP[k]=$(id).value;await api('network',{useDHCP:$('dhcp').checked,useAuto:$('auto-dns').checked,setIP});$('notice').textContent='Reconnect and confirm this network configuration within two minutes.'})};
@@ -68,4 +76,4 @@ async function diagnostic(){const kind=$('diagnostic-kind').value;
  try{chips=JSON.parse(v.body).drawdata.flat()}catch{throw Error('Chip readings are unavailable. The raw response is shown below.')}chips.forEach(c=>{const card=document.createElement('div');card.className='chip';card.textContent=`Chip ${c.chipindex}\n${c.temp}°C\n${c.hwerr} HW errors`;$('chips').append(card)})}}
 $('diagnostic-load').onclick=()=>action(diagnostic);$('diagnostic-kind').onchange=()=>action(diagnostic);$('diagnostic-save').onclick=()=>{const url=URL.createObjectURL(new Blob([$('diagnostic-output').textContent],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download='paperclip-'+$('diagnostic-kind').value+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 
-setInterval(()=>{if(pageName()==="mining"&&!busy)loadPools()},10000);
+setInterval(()=>{if(readOnly===false&&pageName()==="mining"&&!busy)loadPools()},10000);

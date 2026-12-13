@@ -63,7 +63,7 @@ func TestStoppedStatus(t *testing.T) {
 	if err != nil || json.Unmarshal(b, &stop) != nil || stop.Reason == "" {
 		t.Fatal("stop unavailable")
 	}
-	c := Controller{halted: true, readOnly: true, message: stop.Reason}
+	c := Controller{dir: dir, halted: true, readOnly: true, message: stop.Reason}
 	for _, method := range []string{"GET", "POST"} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(method, "http://miner/api/status", nil)
@@ -73,8 +73,9 @@ func TestStoppedStatus(t *testing.T) {
 			var result struct {
 				Halted  bool
 				Message string
+				StopAt  string `json:"stop_at"`
 			}
-			if json.Unmarshal(w.Body.Bytes(), &result) != nil || !result.Halted || result.Message != stop.Reason {
+			if json.Unmarshal(w.Body.Bytes(), &result) != nil || !result.Halted || result.StopAt == "" || result.Message != stop.Reason {
 				t.Fatal(w.Code)
 			}
 			t.Log(result.Message)
