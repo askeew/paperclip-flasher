@@ -38,3 +38,9 @@ func TestPoolValidation(t *testing.T) {
 		t.Fatal("empty worker accepted")
 	}
 }
+
+func TestStockPasswordFormat(t *testing.T) {
+	if passwordField("2.2.3", "example") != "345a659e4417e2c31e5700fbe965738c" || passwordField("2.2.1", "example") != "example" {
+		t.Fatal("stock password format")
+	}
+}

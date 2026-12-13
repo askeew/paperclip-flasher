@@ -230,7 +230,7 @@ func (c *Controller) fans(level int) {
 	}
 }
 
-var numbers = regexp.MustCompile(`[0-9]+(?:\.[0-9]+)?`)
+var numbers = regexp.MustCompile(`-?[0-9]+(?:\.[0-9]+)?`)
 
 func number(v any) float64 { f, _ := v.(float64); return f }
 func temperature(v any) (float64, bool) {
@@ -284,6 +284,7 @@ func (c *Controller) safety() {
 	c.device = d
 	temp, ok := temperature(d["temp"])
 	if (!ok || peakErr != nil) && time.Now().Before(c.engineGrace) {
+		c.device = nil
 		return
 	}
 	averageLimit, peakLimit := thermalLimits(c.firmware)

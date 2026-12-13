@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,6 +16,19 @@ import (
 	"strings"
 	"time"
 )
+
+// Firmware 2.2.3 uses the stock dashboard's zero-padded AES-CBC wire
+// format for password updates. This fixed vendor format provides no secrecy.
+func passwordField(firmware, value string) string {
+	if firmware != "2.2.3" {
+		return value
+	}
+	block, _ := aes.NewCipher([]byte("!!!!!!!!!!!!!!!!"))
+	data := make([]byte, (len(value)+15)/16*16)
+	copy(data, value)
+	cipher.NewCBCEncrypter(block, make([]byte, aes.BlockSize)).CryptBlocks(data, data)
+	return hex.EncodeToString(data)
+}
 
 func allowedOrigin(origin, host string) bool {
 	u, e := url.Parse(origin)
@@ -286,24 +302,29 @@ func (c *Controller) settings(w http.ResponseWriter, r *http.Request) bool {
 			e = errors.New("new passwords must match (1 to 128 characters)")
 		}
 		if e == nil {
-			_, e = c.login(q.Old)
+			c.token, e = c.login(q.Old)
 		}
 		if e == nil {
 			old := c.cfg
 			next := Config{q.New, q.Old}
 			e = atomicJSON(filepath.Join(c.dir, "config.json"), next)
 			if e == nil {
-				query := url.Values{"oldpassword": {q.Old}, "newpassword": {q.New}, "cfmpassword": {q.Confirm}}
-				_, e = c.native("PUT", "/user/updatepd?"+query.Encode(), nil, true)
-				if e == nil {
-					_, e = c.login(q.New)
-				}
+				encoded := passwordField(c.firmware, q.New)
+				query := url.Values{"oldpassword": {passwordField(c.firmware, q.Old)}, "newpassword": {encoded}, "cfmpassword": {encoded}}
+				// A dropped response does not tell us which password is active.
+				// Verify the result without replaying the write.
+				_, _ = c.native("PUT", "/user/updatepd?"+query.Encode(), nil, true)
+				c.token, e = c.login(q.New)
 				if e == nil {
 					c.cfg = Config{AdminPassword: q.New}
 					e = atomicJSON(filepath.Join(c.dir, "config.json"), c.cfg)
 					c.sessions = map[string]Session{}
 				} else {
-					_ = atomicJSON(filepath.Join(c.dir, "config.json"), old)
+					if token, oldErr := c.login(old.AdminPassword); oldErr == nil {
+						c.token = token
+						_ = atomicJSON(filepath.Join(c.dir, "config.json"), old)
+					}
+					e = errors.New("password change could not be verified. Check the dashboard login before retrying")
 				}
 			}
 		}

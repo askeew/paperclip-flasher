@@ -10,7 +10,7 @@ from . import __version__
 from .messages import error_message
 
 root = tk.Tk()
-root.title(f'Paperclip Flasher {__version__} · Preview')
+root.title(f'Paperclip Flasher {__version__} - Preview')
 root.geometry('670x610')
 root.minsize(560, 600)
 style = ttk.Style(root)

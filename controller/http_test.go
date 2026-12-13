@@ -75,7 +75,7 @@ func TestTrialJournalPrecedesApplyAndRollback(t *testing.T) {
 	}
 }
 func TestTemperature(t *testing.T) {
-	for _, v := range []string{"", "unavailable", "0 C"} {
+	for _, v := range []string{"", "unavailable", "0 C", "-150.0 °C"} {
 		if _, ok := temperature(v); ok {
 			t.Fatal(v)
 		}
