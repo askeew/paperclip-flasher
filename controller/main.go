@@ -37,29 +37,30 @@ type Pending struct {
 }
 type Session struct{ Expires time.Time }
 type Controller struct {
-	restartAttempt time.Time
-	restartQueued  bool
-	firmware       string
-	mu             sync.Mutex
-	dir            string
-	backend        string
-	algorithm      int
-	engineGrace    time.Time
-	reload         func() error
-	cfg            Config
-	client         *http.Client
-	token          string
-	approved       Tuning
-	pending        *Pending
-	lastGood, boot time.Time
-	fanDuty        int
-	readOnly       bool
-	message        string
-	halted         bool
-	sessions       map[string]Session
-	device         map[string]any
-	networkPending *NetworkTrial
-	recovering     bool
+	restartAttempt  time.Time
+	restartQueued   bool
+	firmware        string
+	mu              sync.Mutex
+	dir             string
+	backend         string
+	algorithm       int
+	engineGrace     time.Time
+	poolRestoredFor time.Time
+	reload          func() error
+	cfg             Config
+	client          *http.Client
+	token           string
+	approved        Tuning
+	pending         *Pending
+	lastGood, boot  time.Time
+	fanDuty         int
+	readOnly        bool
+	message         string
+	halted          bool
+	sessions        map[string]Session
+	device          map[string]any
+	networkPending  *NetworkTrial
+	recovering      bool
 }
 
 func atomicJSON(path string, value any) error {
@@ -283,6 +284,13 @@ func (c *Controller) safety() {
 		Data   []map[string]any `json:"data"`
 	}
 	if err != nil || json.Unmarshal(b, &v) != nil || v.Status != 2 || len(v.Data) != 1 {
+		// Native firmware can rebuild the engine files after a settings
+		// request returns. Repair only during the existing startup window.
+		if time.Now().Before(c.engineGrace) {
+			if err := c.restoreEmptyEnginePool(); err != nil {
+				log.Print("Could not verify engine pools: ", err)
+			}
+		}
 		if time.Now().After(c.engineGrace) && time.Since(c.lastGood) > 25*time.Second {
 			c.stop("Mining telemetry unavailable; stopped safely")
 		}
@@ -443,7 +451,7 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		jsonReply(w, 200, map[string]any{"version": "0.1.5", "fan_rpm": rpm, "stop_at": stop.At, "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "restart_queued": c.restartQueued, "read_only": c.readOnly, "tuning_ready": c.tuningReady(), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
+		jsonReply(w, 200, map[string]any{"version": "0.1.6", "fan_rpm": rpm, "stop_at": stop.At, "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "restart_queued": c.restartQueued, "read_only": c.readOnly, "tuning_ready": c.tuningReady(), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
 		return
 	}
 	cookie, e := r.Cookie("paperclip")

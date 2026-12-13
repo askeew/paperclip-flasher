@@ -193,3 +193,97 @@ func TestFirstPoolBeforeInspectedRestart(t *testing.T) {
 		}
 	}
 }
+
+func TestStartupEngineLosesPool(t *testing.T) {
+	for _, mode := range []string{"empty", "existing", "stop", "disagree", "illegal", "other firmware", "benchmark", "other algorithm", "malformed", "changed engine"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			c := Controller{dir: filepath.Join(root, "paperclip"), firmware: "2.2.3", engineGrace: time.Now().Add(180 * time.Second)}
+			engine := filepath.Join(root, "bfgminer")
+			for _, dir := range []string{engine, c.poolPath(""), c.dir} {
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "other firmware" {
+				c.firmware = "2.2.1"
+			}
+			if mode == "stop" {
+				atomicJSON(filepath.Join(c.dir, "halted.json"), map[string]string{"reason": "test"})
+			}
+			primary := map[string]any{"url": "stratum+tcp://gateway.lan:23334", "user": "worker", "pass": "private", "legal": mode != "illegal", "pool-priority": 0}
+			backup := map[string]any{"url": "stratum+tcp://backup.lan:3333", "user": "other", "pass": "x", "legal": true, "pool-priority": 1}
+			originals := map[string][]byte{}
+			for _, prefix := range []string{"", "."} {
+				if mode == "disagree" && prefix == "." {
+					primary["pass"] = "different"
+				}
+				if err := atomicJSON(c.poolPath(prefix+"pools.json"), poolList{backup, primary}); err != nil {
+					t.Fatal(err)
+				}
+				cfg := map[string]any{"malgo": []string{"blake2b"}, "set": []string{"intchains_qomo:vfff=0.430000:500:100:100"}}
+				switch mode {
+				case "existing":
+					cfg["pools"] = poolList{backup}
+				case "malformed":
+					cfg["pools"] = "broken"
+				case "benchmark":
+					cfg["benchmark"] = true
+				case "other algorithm":
+					cfg["malgo"] = []string{"blake2s"}
+				case "changed engine":
+					cfg["different"] = prefix
+				}
+				path := filepath.Join(engine, prefix+"bfgminer.json")
+				if err := atomicJSON(path, cfg); err != nil {
+					t.Fatal(err)
+				}
+				originals[path], _ = os.ReadFile(path)
+			}
+			err := c.restoreEmptyEnginePool()
+			if mode == "empty" && err != nil {
+				t.Fatal(err)
+			}
+			for path, original := range originals {
+				after, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode != "empty" {
+					if !bytes.Equal(after, original) {
+						t.Fatal("unexpected rewrite")
+					}
+					continue
+				}
+				var got struct {
+					Pools poolList
+					Set   []string
+				}
+				if json.Unmarshal(after, &got) != nil || !samePools(got.Pools, poolList{primary}) || len(got.Set) != 1 || got.Set[0] != "intchains_qomo:vfff=0.430000:500:100:100" {
+					t.Fatal("wrong primary pool or tuning")
+				}
+			}
+			if mode == "empty" {
+				for path, raw := range originals {
+					if err := os.WriteFile(path, bytes.ReplaceAll(raw, []byte(":500:"), []byte(":800:")), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := c.restoreEmptyEnginePool(); err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(engine, "bfgminer.json")
+				if raw, _ := os.ReadFile(path); bytes.Contains(raw, []byte("worker")) {
+					t.Fatal("repeated repair")
+				}
+				c.engineGrace = time.Now().Add(90 * time.Second)
+				if err := c.restoreEmptyEnginePool(); err != nil {
+					t.Fatal(err)
+				}
+				if raw, _ := os.ReadFile(path); !bytes.Contains(raw, []byte("worker")) || !bytes.Contains(raw, []byte(":800:")) {
+					t.Fatal("lost pool after tuning")
+				}
+			}
+		})
+	}
+}

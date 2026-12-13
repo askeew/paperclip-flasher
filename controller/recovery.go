@@ -1,12 +1,94 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 )
+
+// Goldshell 2.2.3 can regenerate empty engine files at boot or on a
+// power-plan change. Leave any native pool selection untouched.
+func (c *Controller) restoreEmptyEnginePool() error {
+	if c.firmware != "2.2.3" || c.halted || c.pending != nil || c.restartQueued || c.poolRestoredFor == c.engineGrace {
+		return nil
+	}
+	base := filepath.Dir(c.dir)
+	if _, err := os.Stat(filepath.Join(c.dir, "halted.json")); !os.IsNotExist(err) {
+		return nil
+	}
+	type file struct {
+		path   string
+		before []byte
+		config map[string]any
+	}
+	var files []file
+	for _, name := range []string{"bfgminer.json", ".bfgminer.json"} {
+		path := filepath.Join(base, "bfgminer", name)
+		raw, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			return nil
+		}
+		var cfg map[string]any
+		if err != nil || json.Unmarshal(raw, &cfg) != nil || cfg["set"] == nil {
+			return errPoolRead
+		}
+		if pools, exists := cfg["pools"]; exists {
+			if list, ok := pools.([]any); !ok || len(list) != 0 {
+				return nil
+			}
+		}
+		if _, benchmark := cfg["benchmark"]; benchmark || !reflect.DeepEqual(cfg["malgo"], []any{"blake2b"}) {
+			return nil
+		}
+		files = append(files, file{path, raw, cfg})
+	}
+	if !reflect.DeepEqual(files[0].config, files[1].config) {
+		return errPoolRead
+	}
+	primary, err := os.ReadFile(c.poolPath("pools.json"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	list, err := parsePools(primary)
+	if err != nil || len(list) == 0 {
+		return err
+	}
+	mirror, err := os.ReadFile(c.poolPath(".pools.json"))
+	other, parseErr := parsePools(mirror)
+	if err != nil || parseErr != nil || !samePools(list, other) {
+		return errPoolRead
+	}
+	p := list[0]
+	if p["legal"] != true || other[0]["legal"] != true || p["pool-priority"] != float64(0) ||
+		other[0]["pool-priority"] != float64(0) || !validPool(p["url"].(string), p["user"].(string)) {
+		return errPoolRead
+	}
+	pass, _ := p["pass"].(string)
+	for i := len(files) - 1; i >= 0; i-- {
+		f := files[i]
+		saved, err := os.ReadFile(c.poolPath("pools.json"))
+		if err != nil || !bytes.Equal(saved, primary) {
+			return errPoolRead
+		}
+		current, err := os.ReadFile(f.path)
+		if err != nil || !bytes.Equal(current, f.before) {
+			return errPoolRead
+		}
+		f.config["pools"] = []map[string]any{{"url": p["url"], "user": p["user"], "pass": pass, "pool-priority": 0}}
+		if err := atomicJSON(f.path, f.config); err != nil {
+			return err
+		}
+	}
+	c.poolRestoredFor = c.engineGrace
+	return nil
+}
 
 // Native API setters require xminerd; restore disk parameters before it starts.
 func diskRecover(dir, settingsDir, minerDir string) error {

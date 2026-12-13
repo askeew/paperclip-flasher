@@ -4,7 +4,7 @@ A local installer and replacement dashboard for the original Goldshell KDBox,
 with BLAKE2b mining, cooling controls, and direct overclock settings.
 
 **Experimental preview.** The adapter supports the original KDBox, board
-**MCB_V5_4**, ARMv7. The **0.1.5 prerelease supports 11 tested firmware versions**; see the
+**MCB_V5_4**, ARMv7. The **0.1.6 prerelease supports 11 tested firmware versions**; see the
 [firmware compatibility table](docs/firmware-compatibility.md) for additional
 supported versions and test results. Firmware 2.2.4 and unsupported hardware are rejected.
 This installs reversible files over SSH; it does not flash a complete firmware
@@ -25,12 +25,12 @@ is provided without warranty; see [LICENSE](LICENSE).
 
 ## Linux terminal installer
 
-Download the **Linux CLI x64** archive from the [0.1.5 preview](https://github.com/connorslab/paperclip-flasher/releases/tag/v0.1.5).
+Download the **Linux CLI x64** archive from the [0.1.6 preview](https://github.com/connorslab/paperclip-flasher/releases/tag/v0.1.6).
 Run the executable as your normal user from an interactive terminal. The binary
 includes Python, the ARM controller and the dashboard. No desktop is required.
 
 ```sh
-tar -xzf PaperclipFlasher-0.1.5-Linux-CLI-x64.tar.gz
+tar -xzf PaperclipFlasher-0.1.6-Linux-CLI-x64.tar.gz
 ./paperclip-flasher --version
 ./paperclip-flasher inspect 192.168.1.50
 ./paperclip-flasher install 192.168.1.50
@@ -49,7 +49,11 @@ Confirming restore restarts the miner. This is a configuration backup, not a
 firmware image. For source use, replace `./paperclip-flasher` with
 `python -m flasher.cli` after building the controller.
 
-## What's new in 0.1.5
+## What's new in 0.1.6
+
+On Goldshell 2.2.3, the dashboard can show a saved pool while the BLAKE2b mining engine has none. During startup or after a settings change, Paperclip checks for empty engine pool lists if telemetry is missing. It restores the primary pool when both saved lists agree. Safety stops still require inspection and a separate restart.
+
+## Previous updates
 
 Open **Overclock**, choose frequency, core voltage and fan control, then
 select **Save & restart**. The controller verifies the miner's saved power
@@ -82,7 +86,7 @@ commands are never automatically replayed after a lost connection.
 ## Use it
 
 1. Put your computer and miner on the same trusted LAN.
-2. Download the Windows or Linux build from the [0.1.5 prerelease](https://github.com/connorslab/paperclip-flasher/releases/tag/v0.1.5),
+2. Download the Windows or Linux build from the [0.1.6 prerelease](https://github.com/connorslab/paperclip-flasher/releases/tag/v0.1.6),
    extract the archive, and open `PaperclipFlasher`. Archive checksums are included
    in `SHA256SUMS.txt`. Linux may require marking the file executable.
 3. Enter the miner's IP, SSH password, and dashboard password.
@@ -93,7 +97,7 @@ commands are never automatically replayed after a lost connection.
 
 Installation preserves existing pools and the selected algorithm. Under **Mining pools**, choose **Unlock to edit pools**. Enter a pool URL or `host:port`, the payout address or worker, and the pool password if required. Use **Edit** to change a saved pool. A blank password keeps the previous password. Use **Move up** to select the primary pool.
 
-On an already safety-stopped 0.1.4 or 0.1.5 miner, **Back up & install Paperclip** updates only the dashboard and its controller after verifying the stop. Open the miner address and refresh the page. The pool editor also appears on the stopped dashboard. Saved changes apply after you inspect the fault and restart separately. If the controller cannot verify the saved configuration, it refuses to replace the list. Do not clear the safety stop to edit pools.
+On an already safety-stopped 0.1.4, 0.1.5 or 0.1.6 miner, **Back up & install Paperclip** updates only the dashboard and its controller after verifying the stop. Open the miner address and refresh the page. The pool editor also appears on the stopped dashboard. Saved changes apply after you inspect the fault and restart separately. If the controller cannot verify the saved configuration, it refuses to replace the list. Do not clear the safety stop to edit pools.
 
 ### Stock SSH credentials
 
