@@ -283,7 +283,7 @@ func (c *Controller) settings(w http.ResponseWriter, r *http.Request) bool {
 		}
 		e = json.Unmarshal(body, &q)
 		if q.New == "" || q.New != q.Confirm || len(q.New) > 128 {
-			e = errors.New("new passwords must match (1Ã¢â‚¬â€œ128 characters)")
+			e = errors.New("new passwords must match (1 to 128 characters)")
 		}
 		if e == nil {
 			_, e = c.login(q.Old)

@@ -27,9 +27,16 @@ func diskRecover(dir, settingsDir, minerDir string) error {
 	if e = p.Previous.Validate(p.Previous); e != nil {
 		return e
 	}
+	return writeDiskPlan(dir, settingsDir, minerDir, p.Previous)
+}
+
+func writeDiskPlan(dir, settingsDir, minerDir string, plan Tuning) error {
+	if err := plan.Validate(plan); err != nil {
+		return err
+	}
 	for _, name := range []string{"cpbsetting.json", ".cpbsetting.json"} {
 		path := filepath.Join(settingsDir, name)
-		b, e = os.ReadFile(path)
+		b, e := os.ReadFile(path)
 		if e != nil {
 			return e
 		}
@@ -37,8 +44,8 @@ func diskRecover(dir, settingsDir, minerDir string) error {
 		if e = json.Unmarshal(b, &v); e != nil {
 			return e
 		}
-		v["manualPowerplan"] = p.Previous.Powerplan()
-		v["powerplans"] = []any{map[string]any{"level": 0, "info": p.Previous.Powerplan()}}
+		v["manualPowerplan"] = plan.Powerplan()
+		v["powerplans"] = []any{map[string]any{"level": 0, "info": plan.Powerplan()}}
 		v["select"] = 0
 		v["manual"] = false
 		v["tempcontrol"] = true
@@ -48,7 +55,7 @@ func diskRecover(dir, settingsDir, minerDir string) error {
 	}
 	for _, name := range []string{"bfgminer.json", ".bfgminer.json"} {
 		path := filepath.Join(minerDir, name)
-		b, e = os.ReadFile(path)
+		b, e := os.ReadFile(path)
 		if os.IsNotExist(e) && strings.HasPrefix(name, ".") {
 			continue
 		}
@@ -66,7 +73,7 @@ func diskRecover(dir, settingsDir, minerDir string) error {
 		found := false
 		for i, setting := range settings {
 			if text, ok := setting.(string); ok && strings.HasPrefix(text, "intchains_qomo:vfff=") {
-				settings[i] = fmt.Sprintf("intchains_qomo:vfff=%.6f:%d:%d:%d", float64(p.Previous.Millivolts)/1000, p.Previous.Clock, p.Previous.Fan, p.Previous.Fan)
+				settings[i] = fmt.Sprintf("intchains_qomo:vfff=%.6f:%d:%d:%d", float64(plan.Millivolts)/1000, plan.Clock, plan.Fan, plan.Fan)
 				found = true
 			}
 		}
@@ -78,5 +85,5 @@ func diskRecover(dir, settingsDir, minerDir string) error {
 			return e
 		}
 	}
-	return atomicJSON(filepath.Join(dir, "approved.json"), p.Previous)
+	return atomicJSON(filepath.Join(dir, "approved.json"), plan)
 }

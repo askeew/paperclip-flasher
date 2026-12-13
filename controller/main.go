@@ -37,6 +37,8 @@ type Pending struct {
 }
 type Session struct{ Expires time.Time }
 type Controller struct {
+	restartAttempt                    time.Time
+	restartQueued                     bool
 	firmware                          string
 	mu                                sync.Mutex
 	dir                               string
@@ -370,6 +372,12 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if r.URL.Path == "/api/restart-stopped" && r.Method == "POST" {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.restartStopped(w, r)
+		return
+	}
 	if c.readOnly && (r.Method != "GET" || r.URL.Path != "/api/status") {
 		jsonReply(w, 503, map[string]string{"error": "Safety stop retained. Stock controller unavailable."})
 		return
@@ -427,7 +435,7 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 		var stop struct {
 			At string `json:"at"`
 		}
-		if c.readOnly {
+		if c.halted {
 			b, _ := os.ReadFile(filepath.Join(c.dir, "halted.json"))
 			_ = json.Unmarshal(b, &stop)
 			for i := range rpm {
@@ -436,7 +444,7 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		jsonReply(w, 200, map[string]any{"version": "0.1.3", "fan_rpm": rpm, "stop_at": stop.At, "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "read_only": c.readOnly, "trial_wait": c.trialWait(time.Now()), "seconds_left": max(0, int(time.Until(c.deadline).Seconds())), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
+		jsonReply(w, 200, map[string]any{"version": "0.1.3", "fan_rpm": rpm, "stop_at": stop.At, "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "restart_queued": c.restartQueued, "read_only": c.readOnly, "trial_wait": c.trialWait(time.Now()), "seconds_left": max(0, int(time.Until(c.deadline).Seconds())), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
 		return
 	}
 	cookie, e := r.Cookie("paperclip")
@@ -614,11 +622,9 @@ func main() {
 		c.pending = &p
 	}
 	ready := false
-	attempts := 45
-	if _, err := os.Stat(filepath.Join(c.dir, "halted.json")); err == nil {
-		attempts = 2
-	}
-	for i := 0; i < attempts; i++ {
+	_, stopErr := os.Stat(filepath.Join(c.dir, "halted.json"))
+	stoppedAtBoot := stopErr == nil
+	for i := 0; i < 45; i++ {
 		b, e = c.native("GET", "/mcb/status", nil, false)
 		var id map[string]any
 		if e == nil && json.Unmarshal(b, &id) == nil {
@@ -633,6 +639,16 @@ func main() {
 				log.Fatal("unsupported device")
 			}
 			c.firmware, _ = id["firmware"].(string)
+			if stoppedAtBoot && c.pending == nil {
+				stoppedAtBoot = false
+				if err := c.consumeRestart(); err != nil {
+					log.Print("Safety stop retained: ", err)
+					break
+				}
+				if _, err := os.Stat(filepath.Join(c.dir, "halted.json")); !os.IsNotExist(err) {
+					break
+				}
+			}
 			if _, e = c.login(c.cfg.AdminPassword); e == nil || c.cfg.FallbackPassword != "" {
 				b, e = c.native("GET", "/mcb/setting", nil, false)
 				var settings map[string]any

@@ -56,6 +56,13 @@ and a retained safety stop even when stock services cannot start. Curve mode
 can now use a 40% minimum and responds to the hotter sensor. Confirmation
 requires stable mining and verifies the saved power plan.
 
+After inspecting a safety stop, choose **Restart miner** on the dashboard.
+Enter the dashboard password saved by Paperclip and type `RESTART`. This
+reboots the unit, checks both fans, archives the fault and saves 500 MHz
+with full fans at the existing voltage. The controller refuses recovery
+when the fault changes, the plan cannot be written, or cooling fails its
+startup check. A later stop needs separate confirmation.
+
 ## Connection and backup safeguards
 
 This version adds bounded retries for SSH greetings and read-only device

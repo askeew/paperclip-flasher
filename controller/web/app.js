@@ -1,7 +1,33 @@
 const $=id=>document.getElementById(id);let initialized=false,busy=false,revision=0,wasPending=false;
 let readOnly=null;
+const restartDialog=$('restart-dialog');
+$('restart-open').onclick=()=>restartDialog.showModal();
+$('restart-cancel').onclick=()=>restartDialog.close();
+restartDialog.onclose=()=>{
+ $('restart-form').reset();
+ $('restart-error').textContent='';
+};
+$('restart-form').onsubmit=async event=>{
+ event.preventDefault();
+ const submit=event.currentTarget.querySelector('button');
+ if(submit.disabled)return;
+ submit.disabled=true;
+ try{
+  await api('restart-stopped',{password:$('restart-password').value,confirm:$('restart-word').value});
+  restartDialog.close();
+  $('restart-open').disabled=true;
+  $('restart-status').textContent='Restart requested. Reconnecting automatically…';
+ }catch(error){
+  $('restart-password').value='';
+  $('restart-error').textContent=error.message;
+ }finally{submit.disabled=false}
+};
 function updateAccess(s){
  const stopped=!!s.read_only;
+ $('restart-panel').hidden=!s.halted;
+ $('restart-open').disabled=!!s.restart_queued||!!s.pending;
+ $('restart-status').textContent=s.restart_queued?'Restart requested. Reconnecting automatically…':'';
+ if(!s.halted&&restartDialog.open)restartDialog.close();
  if(stopped){
   for(let i=0;i<2;i++){
    const rpm=s.fan_rpm?.[i];
@@ -39,7 +65,7 @@ $('theme').onclick=()=>{let t=document.documentElement.dataset.theme==='dark'?'l
 
 $('unlock').onclick=()=>$('login').showModal();$('cancel').onclick=()=>$('login').close();$('fan').oninput=()=>$('fan-value').textContent=$('fan').value+'%';
 
-async function api(path,data){let r=await fetch(`http://${location.hostname}:8088/api/`+path,{signal:AbortSignal.timeout(16000),credentials:'include',method:data===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});let v=await r.json();if(!r.ok){if(r.status===401)$('unlock').textContent='Unlock controls';const error=Error(v.error||'Request failed');error.status=r.status;throw error}if(!['status','history','logout','pool-status'].includes(path))$('unlock').textContent='Controls unlocked';return v}
+async function api(path,data){let r=await fetch(`http://${location.hostname}:8088/api/`+path,{signal:AbortSignal.timeout(16000),credentials:'include',method:data===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});let v=await r.json();if(!r.ok){if(r.status===401&&path!=='restart-stopped')$('unlock').textContent='Unlock controls';const error=Error(v.error||'Request failed');error.status=r.status;throw error}if(!['status','history','logout','pool-status','restart-stopped'].includes(path))$('unlock').textContent='Controls unlocked';return v}
 
 async function action(fn){if(busy)return;busy=true;
  const active=document.activeElement;
@@ -85,6 +111,7 @@ async function refresh(){const request=++revision;try{const s=await api('status'
 
  }catch(e){if(request!==revision)return;
  $('connection').textContent='Offline';
+ $('restart-open').disabled=true;
  document.body.dataset.state='stopped';
  for(const id of ['rpm-0','rpm-1','hash','temp','shares','errors','actual-clock','actual-voltage','actual-rpm','actual-duty','error-count','fans','live-tuning'])$(id).textContent='—';
  $('confirm').disabled=true;
