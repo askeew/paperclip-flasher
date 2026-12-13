@@ -1,10 +1,10 @@
 # Paperclip Flasher
 
 A local installer and replacement dashboard for the original Goldshell KDBox,
-with BLAKE2b mining, cooling controls, and recoverable tuning trials.
+with BLAKE2b mining, cooling controls, and direct overclock settings.
 
 **Experimental preview.** The adapter supports the original KDBox, board
-**MCB_V5_4**, ARMv7. The **0.1.3 prerelease supports 11 tested firmware versions**; see the
+**MCB_V5_4**, ARMv7. The **0.1.4 prerelease supports 11 tested firmware versions**; see the
 [firmware compatibility table](docs/firmware-compatibility.md) for additional
 supported versions and test results. Firmware 2.2.4 and unsupported hardware are rejected.
 This installs reversible files over SSH; it does not flash a complete firmware
@@ -25,12 +25,12 @@ is provided without warranty; see [LICENSE](LICENSE).
 
 ## Linux terminal installer
 
-Download the **Linux CLI x64** archive from the [0.1.3 preview](https://github.com/connorslab/paperclip-flasher/releases/tag/v0.1.3).
+Download the **Linux CLI x64** archive from the [0.1.4 preview](https://github.com/connorslab/paperclip-flasher/releases/tag/v0.1.4).
 Run the executable as your normal user from an interactive terminal. The binary
 includes Python, the ARM controller and the dashboard. No desktop is required.
 
 ```sh
-tar -xzf PaperclipFlasher-0.1.3-Linux-CLI-x64.tar.gz
+tar -xzf PaperclipFlasher-0.1.4-Linux-CLI-x64.tar.gz
 ./paperclip-flasher --version
 ./paperclip-flasher inspect 192.168.1.50
 ./paperclip-flasher install 192.168.1.50
@@ -49,12 +49,17 @@ Confirming restore restarts the miner. This is a configuration backup, not a
 firmware image. For source use, replace `./paperclip-flasher` with
 `python -m flasher.cli` after building the controller.
 
-## What's new in 0.1.3
+## What's new in 0.1.4
 
-The dashboard shows trial progress, the reason confirmation is unavailable,
-and a retained safety stop even when stock services cannot start. Curve mode
-can now use a 40% minimum and responds to the hotter sensor. Confirmation
-requires stable mining and verifies the saved power plan.
+Open **Overclock**, choose frequency, core voltage and fan control, then
+select **Save & restart**. The controller verifies the miner's saved power
+plan and restarts the mining engine. No timer or follow-up confirmation is
+required. **Reset edits** discards unsaved changes without touching the miner.
+
+Hardware errors are reported as a count and percentage of nonces. Neither
+an invalid nonce nor a gap between accepted shares changes the saved plan
+or stops the engine. Watch the error rate, chip temperature and sustained
+hashrate when tuning. A saved setting can still be unstable.
 
 After inspecting a safety stop, choose **Restart miner** on the dashboard.
 Enter the dashboard password saved by Paperclip and type `RESTART`. This
@@ -77,7 +82,7 @@ commands are never automatically replayed after a lost connection.
 ## Use it
 
 1. Put your computer and miner on the same trusted LAN.
-2. Download the Windows or Linux build from the [0.1.3 prerelease](https://github.com/connorslab/paperclip-flasher/releases/tag/v0.1.3),
+2. Download the Windows or Linux build from the [0.1.4 prerelease](https://github.com/connorslab/paperclip-flasher/releases/tag/v0.1.4),
    extract the archive, and open `PaperclipFlasher`. Archive checksums are included
    in `SHA256SUMS.txt`. Linux may require marking the file executable.
 3. Enter the miner's IP, SSH password, and dashboard password.
@@ -117,8 +122,8 @@ the installer only on a trusted LAN. Installation file transfers use SSH.
 
 - **Overview:** live and average hashrate, history, pool shares, temperatures,
   and hardware-error percentage with the actual nonce denominator.
-- **Mining:** saved pools and active status remain visible while locked; unlock to edit pools and priority, `blake2b(XBT)` / `blake2s(KDA)`,
-  fixed or temperature-based fan control, clock and voltage trials.
+- **Mining:** saved pools and active status remain visible while locked; unlock to edit pools and priority or switch between `blake2b(XBT)` and `blake2s(KDA)`.
+- **Overclock** shows saved and live settings with fixed or temperature-based cooling.
 - **Network:** DHCP or static IPv4, gateway, automatic or manual DNS, and Wi-Fi
   controls when an adapter is present. Unconfirmed network changes roll back.
 - **System:** device details, identification LED, dashboard password, restart,
@@ -135,23 +140,18 @@ Paperclip control flow and can remove settings; use the recovery guide first.
 
 | Setting | Initial supported limits |
 | --- | --- |
-| Clock | 500–800 MHz; 5 MHz steps; increases limited to 25 MHz per trial |
-| Core voltage | 400–430 mV; 5 mV changes per trial; no above-stock voltage |
+| Clock | 500–800 MHz, 5 MHz steps |
+| Core voltage | 400–430 mV, 5 mV steps |
 | Fan output | 80–100% fixed or 40–100% curve minimum, full speed at 80°C using the hotter sensor |
-| Trial | 10 minutes including warmup. Confirm after five minutes of stable work with a new accepted share and no new hardware errors. |
 
-The controller records the previous settings before applying a trial, reloads
-the mining engine, and checks its **live** clock and voltage. Expiry, unstable
-trial telemetry, or a controller restart restores the previous settings. Startup
-restores the hardware parameters on disk before launching the mining supervisor,
-then completes recovery through the native API. A separate process
-watchdog covers a stuck controller. A whole-system freeze may still require a
-power cycle; the pending trial is recovered at the next boot.
+The controller saves a recovery record before writing to the miner. A failed
+write or readback restores the old settings. If power is lost during a save,
+startup recovers the previous settings before resuming mining. After a
+successful save the new settings persist, including across power cycles.
 
 Thermal shutdown remains enabled. Missing temperatures, low fan RPM, average
 temperature at 84°C, or a reported chip temperature at 90°C stops mining and
-retains management access. Trials also roll back at lower temperature limits or
-a new invalid nonce after warmup. Confirmation verifies the saved stock power plan. If a retained safety stop prevents stock startup, the dashboard shows the original fault in read-only mode. These are conservative software limits, not a
+retains management access. If a retained safety stop prevents stock startup, the dashboard shows the original fault in read-only mode. These are conservative software limits, not a
 guarantee against hardware failure. Firmware 2.0.6 uses tighter shutdown limits
 (80°C average / 85°C chip). Device-specific cooling still matters.
 

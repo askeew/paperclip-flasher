@@ -24,14 +24,14 @@ func diskRecover(dir, settingsDir, minerDir string) error {
 	if p.Previous.Millivolts == 0 {
 		p.Previous.Millivolts = 430
 	}
-	if e = p.Previous.Validate(p.Previous); e != nil {
+	if e = p.Previous.Validate(); e != nil {
 		return e
 	}
 	return writeDiskPlan(dir, settingsDir, minerDir, p.Previous)
 }
 
 func writeDiskPlan(dir, settingsDir, minerDir string, plan Tuning) error {
-	if err := plan.Validate(plan); err != nil {
+	if err := plan.Validate(); err != nil {
 		return err
 	}
 	for _, name := range []string{"cpbsetting.json", ".cpbsetting.json"} {

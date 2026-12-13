@@ -167,7 +167,7 @@ func (c *Controller) settings(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if c.pending != nil {
-		jsonReply(w, 409, map[string]string{"error": "Finish or revert the tuning trial first"})
+		jsonReply(w, 409, map[string]string{"error": "Recover the interrupted settings change first"})
 		return true
 	}
 	token, e := c.login(c.cfg.AdminPassword)

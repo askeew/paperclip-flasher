@@ -298,7 +298,7 @@ class Device:
         if not self.token:
             raise RuntimeError('Miner dashboard password was not accepted')
         if self.command('test ! -f /usr/config/paperclip/pending.json && echo clear').strip() != 'clear':
-            raise RuntimeError('Finish the active tuning trial first')
+            raise RuntimeError('Recover the interrupted tuning change before upgrading')
         progress('Saving a private recovery backup…')
         backup = self.backup(backup_dir)
 

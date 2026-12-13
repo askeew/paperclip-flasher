@@ -29,7 +29,7 @@ Their firmware payload signatures were verified against the vendor compatibility
 
 Firmware 2.2.3 uses a read-only root filesystem and a separate fan controller.
 The installer preserves read-only boot behavior and gives Paperclip sole control
-of fan output. Rebooting during an unconfirmed tuning trial restored the previous
+of fan output. In earlier builds, rebooting during an unconfirmed tuning trial restored the previous
 settings and mining resumed with accepted shares. Restoring the installation
 backup also passed: the stock web page and startup configuration returned,
 SSH remained recoverable, and the root filesystem booted read-only.
@@ -48,7 +48,7 @@ reboot test passed at 500 MHz.
 
 Shutdown remains set to 80°C average or 85°C chip temperature on this firmware.
 These short tests do not guarantee thermal stability in a warmer environment.
-Lower the clock if the device reaches its thermal limit; existing confirmed
+Lower the clock if the device reaches its thermal limit; existing saved
 settings are preserved when reinstalling.
 
 ## Scope of testing

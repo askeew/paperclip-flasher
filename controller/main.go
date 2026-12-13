@@ -37,31 +37,29 @@ type Pending struct {
 }
 type Session struct{ Expires time.Time }
 type Controller struct {
-	restartAttempt                    time.Time
-	restartQueued                     bool
-	firmware                          string
-	mu                                sync.Mutex
-	dir                               string
-	backend                           string
-	algorithm                         int
-	engineGrace                       time.Time
-	reload                            func() error
-	cfg                               Config
-	client                            *http.Client
-	token                             string
-	approved                          Tuning
-	pending                           *Pending
-	started, deadline, lastGood, boot time.Time
-	window                            trialWindow
-	fanDuty                           int
-	readOnly                          bool
-	samples                           int
-	message                           string
-	halted                            bool
-	sessions                          map[string]Session
-	device                            map[string]any
-	networkPending                    *NetworkTrial
-	recovering                        bool
+	restartAttempt time.Time
+	restartQueued  bool
+	firmware       string
+	mu             sync.Mutex
+	dir            string
+	backend        string
+	algorithm      int
+	engineGrace    time.Time
+	reload         func() error
+	cfg            Config
+	client         *http.Client
+	token          string
+	approved       Tuning
+	pending        *Pending
+	lastGood, boot time.Time
+	fanDuty        int
+	readOnly       bool
+	message        string
+	halted         bool
+	sessions       map[string]Session
+	device         map[string]any
+	networkPending *NetworkTrial
+	recovering     bool
 }
 
 func atomicJSON(path string, value any) error {
@@ -140,33 +138,52 @@ func (c *Controller) verifyPlan(t Tuning) error {
 		Plan string `json:"manualPowerplan"`
 	}
 	if err != nil || json.Unmarshal(b, &saved) != nil || strings.Join(strings.Fields(saved.Plan), " ") != t.Powerplan() {
-		return errors.New("stock power plan could not be verified. Trial remains unconfirmed")
+		return errors.New("could not verify the saved power plan")
 	}
 	return nil
 }
 
-func (c *Controller) apply(t Tuning) error {
+func (c *Controller) readSettings() (map[string]any, error) {
 	token, err := c.login(c.cfg.AdminPassword)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	c.token = token
 	b, err := c.native("GET", "/mcb/setting", nil, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var v map[string]any
 	if err = json.Unmarshal(b, &v); err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, errors.New("empty power settings")
+	}
+	return v, nil
+}
+
+func (c *Controller) apply(t Tuning) error {
+	v, err := c.readSettings()
+	if err != nil {
 		return err
 	}
+	return c.writePlan(v, t)
+}
+
+func (c *Controller) writePlan(v map[string]any, t Tuning) error {
 	v["tempcontrol"] = true
 	v["manual"] = false
 	v["select"] = 0
 	v["manualPowerplan"] = t.Powerplan()
 	v["powerplans"] = []any{map[string]any{"level": 0, "info": t.Powerplan()}}
-	_, err = c.native("PUT", "/mcb/setting", v, true)
+	_, err := c.native("PUT", "/mcb/setting", v, true)
+	if err == nil {
+		err = c.verifyPlan(t)
+	}
 	if err == nil {
 		c.engineGrace = time.Now().Add(90 * time.Second)
+		c.device = nil
 		if c.reload != nil {
 			err = c.reload()
 		}
@@ -193,7 +210,7 @@ func (c *Controller) rollback(reason string) error {
 	}
 	if err := os.Remove(filepath.Join(c.dir, "pending.json")); err != nil {
 		if !c.recovering {
-			c.stop("Cannot clear pending trial")
+			c.stop("Cannot clear interrupted settings change")
 		}
 		return err
 	}
@@ -242,6 +259,7 @@ func temperature(v any) (float64, bool) {
 func (c *Controller) safety() {
 	// Keep cooling at full speed while the native engine initializes telemetry.
 	c.mu.Lock()
+	generation := c.engineGrace
 	if time.Now().Before(c.engineGrace) {
 		c.fans(100)
 	}
@@ -249,11 +267,12 @@ func (c *Controller) safety() {
 	b, err := c.native("GET", "/mcb/cgminer?cgminercmd=devs", nil, false)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// A settings write or algorithm change may have restarted the engine during this read.
+	if generation != c.engineGrace {
+		return
+	}
 	if c.networkPending != nil && time.Now().After(c.networkPending.Deadline) {
 		_ = c.restoreNetwork()
-	}
-	if c.pending != nil && time.Now().After(c.deadline) {
-		_ = c.rollback("Trial expired; previous settings restored")
 	}
 	if c.halted {
 		c.fans(100)
@@ -265,9 +284,6 @@ func (c *Controller) safety() {
 	}
 	if err != nil || json.Unmarshal(b, &v) != nil || v.Status != 2 || len(v.Data) != 1 {
 		if time.Now().After(c.engineGrace) && time.Since(c.lastGood) > 25*time.Second {
-			if c.pending != nil {
-				_ = c.rollback("Telemetry lost during trial")
-			}
 			c.stop("Mining telemetry unavailable; stopped safely")
 		}
 		return
@@ -289,17 +305,11 @@ func (c *Controller) safety() {
 	}
 	averageLimit, peakLimit := thermalLimits(c.firmware)
 	if !ok || peakErr != nil || temp >= averageLimit || number(d["peak_temp"]) >= peakLimit {
-		if c.pending != nil {
-			_ = c.rollback("Temperature fault")
-		}
 		c.stop(fmt.Sprintf("Temperature safety stop: average %.1f C (valid=%t, limit %.0f C), chip %.1f C (limit %.0f C), sensor error=%v", temp, ok, averageLimit, peak, peakLimit, peakErr))
 		return
 	}
 	c.lastGood = time.Now()
 	t := c.approved
-	if c.pending != nil {
-		t = c.pending.Candidate
-	}
 	duty := t.FanAt(max(temp, peak))
 	if time.Now().Before(c.engineGrace) {
 		duty = 100
@@ -311,25 +321,11 @@ func (c *Controller) safety() {
 	for i := 0; i < 2; i++ {
 		readRPM := func() (int, error) { return readFanRPM(i) }
 		if !fanReady(readRPM, rising || time.Now().Before(c.engineGrace), time.Sleep, duty) {
-			if c.pending != nil {
-				_ = c.rollback("Fan RPM fault")
-			}
 			c.stop(fmt.Sprintf("Fan %d failed RPM check at %d%% output", i+1, duty))
 			return
 		}
 	}
-	if c.pending != nil && time.Now().After(c.engineGrace) {
-		if number(d["clock"]) != float64(c.pending.Candidate.Clock) || int(number(d["voltage"])*1000+0.5) != c.pending.Candidate.Millivolts {
-			_ = c.rollback("Live clock or voltage did not match the trial")
-			return
-		}
-		if temp >= min(82, averageLimit-2) || peak >= min(88, peakLimit-2) {
-			_ = c.rollback("Temperature too high for tuning")
-		} else if reason := c.observeTrial(d, time.Now()); reason != "" {
-			_ = c.rollback(reason)
-		}
 
-	}
 }
 func jsonReply(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -445,7 +441,7 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		jsonReply(w, 200, map[string]any{"version": "0.1.3", "fan_rpm": rpm, "stop_at": stop.At, "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "restart_queued": c.restartQueued, "read_only": c.readOnly, "trial_wait": c.trialWait(time.Now()), "seconds_left": max(0, int(time.Until(c.deadline).Seconds())), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
+		jsonReply(w, 200, map[string]any{"version": "0.1.4", "fan_rpm": rpm, "stop_at": stop.At, "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "restart_queued": c.restartQueued, "read_only": c.readOnly, "tuning_ready": c.tuningReady(), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
 		return
 	}
 	cookie, e := r.Cookie("paperclip")
@@ -473,55 +469,17 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	switch {
-	case r.URL.Path == "/api/trial" && r.Method == "POST":
-		var t Tuning
-		err = decode(r, &t)
-		if err == nil {
-			err = t.Validate(c.approved)
+	case r.URL.Path == "/api/tuning" && r.Method == "POST":
+		var q struct {
+			Tuning
+			Expected Tuning `json:"expected"`
 		}
-		if err == nil && (c.pending != nil || c.halted || c.device == nil || number(c.device["nonces"]) < 1 || time.Since(c.lastGood) > 10*time.Second) {
-			err = errors.New("healthy miner with no pending trial required")
-		}
-		if err == nil {
-			p := Pending{c.approved, t}
-			err = atomicJSON(filepath.Join(c.dir, "pending.json"), p)
-			if err == nil {
-				c.pending = &p
-				c.started = time.Now()
-				c.deadline = c.started.Add(10 * time.Minute)
-				c.samples = 0
-				c.window = trialWindow{}
-				err = c.apply(t)
-				if err != nil {
-					_ = c.rollback("Trial apply failed")
-				} else {
-					c.message = "Trial running; confirm after healthy mining or it rolls back"
-				}
-			}
-		}
-	case r.URL.Path == "/api/confirm" && r.Method == "POST":
-		if reason := c.trialWait(time.Now()); reason != "" {
-			err = errors.New(reason)
-		} else {
-			err = c.verifyPlan(c.pending.Candidate)
-			if err == nil && !time.Now().Before(c.deadline) {
-				err = errors.New("trial expired during verification")
-			}
-			if err == nil {
-				err = atomicJSON(filepath.Join(c.dir, "approved.json"), c.pending.Candidate)
-			}
-			if err == nil {
-				err = os.Remove(filepath.Join(c.dir, "pending.json"))
-				if err == nil {
-					c.approved = c.pending.Candidate
-					c.pending = nil
-					c.message = "Settings confirmed"
-				}
-			}
+		if err = decode(r, &q); err == nil {
+			err = c.saveTuning(q.Expected, q.Tuning)
 		}
 	case r.URL.Path == "/api/resume" && r.Method == "POST":
 		if c.pending != nil {
-			err = errors.New("restart controller to recover pending trial first")
+			err = errors.New("restart controller to recover interrupted settings change first")
 		} else if c.halted {
 			err = c.apply(c.approved)
 			if err == nil {
@@ -529,7 +487,7 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 				if err == nil {
 					c.halted = false
 					c.lastGood = time.Now()
-					c.message = "Confirmed settings restored"
+					c.message = "Saved settings restored"
 					_ = exec.Command("/bin/sh", "-c", "kill -CONT $(pidof xminerd)").Run()
 					err = c.reapplyAlgorithm()
 					if err != nil {
@@ -538,15 +496,13 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-	case r.URL.Path == "/api/revert" && r.Method == "POST":
-		err = c.rollback("Previous settings restored")
 	case r.URL.Path == "/api/algorithm" && r.Method == "POST":
 		var q struct {
 			ID int `json:"id"`
 		}
 		err = decode(r, &q)
 		if err == nil && (q.ID < 0 || q.ID > 1 || c.pending != nil || c.halted) {
-			err = errors.New("invalid algorithm or active trial/fault")
+			err = errors.New("invalid algorithm or unresolved settings change or safety stop")
 		}
 		if err == nil {
 			var b []byte
@@ -605,7 +561,7 @@ func main() {
 			c.approved.Millivolts = 430
 		}
 	}
-	if e != nil || c.approved.Validate(c.approved) != nil {
+	if e != nil || c.approved.Validate() != nil {
 		log.Fatal("invalid approved settings")
 	}
 	if b, e = os.ReadFile(filepath.Join(*dir, "pending.json")); e == nil {
@@ -617,7 +573,7 @@ func main() {
 		if p.Candidate.Millivolts == 0 {
 			p.Candidate.Millivolts = 430
 		}
-		if parseErr != nil || p.Previous.Validate(p.Previous) != nil {
+		if parseErr != nil || p.Previous.Validate() != nil {
 			log.Fatal("invalid pending rollback record")
 		}
 		c.pending = &p
@@ -702,7 +658,7 @@ func main() {
 	if c.pending != nil {
 		c.recovering = true
 		for i := 0; i < 15; i++ {
-			e = c.rollback("Interrupted trial recovered at startup")
+			e = c.rollback("Interrupted settings change recovered at startup")
 			if e == nil {
 				break
 			}

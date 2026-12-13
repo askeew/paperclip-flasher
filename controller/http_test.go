@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,7 +16,7 @@ func TestHTTPWriteProtection(t *testing.T) {
 		origin, ctype string
 		want          int
 	}{{"http://evil.example", "application/json", 403}, {"", "text/plain", 415}, {"", "application/json", 401}} {
-		r := httptest.NewRequest("POST", "http://miner/api/trial", strings.NewReader(`{"millivolts":430,"clock":745,"fan":100,"mode":"fixed"}`))
+		r := httptest.NewRequest("POST", "http://miner/api/tuning", strings.NewReader(`{"millivolts":430,"clock":745,"fan":100,"mode":"fixed"}`))
 		r.Header.Set("Origin", v.origin)
 		r.Header.Set("Content-Type", v.ctype)
 		w := httptest.NewRecorder()
@@ -25,53 +24,6 @@ func TestHTTPWriteProtection(t *testing.T) {
 		if w.Code != v.want {
 			t.Fatalf("got %d want %d", w.Code, v.want)
 		}
-	}
-}
-func TestTrialJournalPrecedesApplyAndRollback(t *testing.T) {
-	dir := t.TempDir()
-	puts := 0
-	native := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/user/login":
-			w.Write([]byte(`{"JWT Token":"test"}`))
-		case "/mcb/setting":
-			if r.Method == "PUT" {
-				puts++
-				if _, e := os.Stat(filepath.Join(dir, "pending.json")); e != nil {
-					t.Error("settings applied without durable journal")
-				}
-			}
-			w.Write([]byte(`{"tempcontrol":true}`))
-		default:
-			t.Error(r.URL.Path)
-		}
-	}))
-	defer native.Close()
-	c := &Controller{dir: dir, backend: native.URL, client: native.Client(), approved: Tuning{430, 740, 100, "fixed"}, sessions: map[string]Session{"test": {time.Now().Add(time.Minute)}}, lastGood: time.Now(), device: map[string]any{"nonces": float64(100)}}
-	r := httptest.NewRequest("POST", "http://miner/api/trial", strings.NewReader(`{"millivolts":430,"clock":725,"fan":100,"mode":"fixed"}`))
-	r.Header.Set("Content-Type", "application/json")
-	r.AddCookie(&http.Cookie{Name: "paperclip", Value: "test"})
-	w := httptest.NewRecorder()
-	c.handler(w, r)
-	if w.Code != 200 {
-		t.Fatal(w.Body.String())
-	}
-	if c.pending == nil || puts != 1 {
-		t.Fatal("trial missing")
-	}
-	if e := c.rollback("test"); e != nil {
-		t.Fatal(e)
-	}
-	if puts != 2 || c.pending != nil || c.approved.Clock != 740 {
-		t.Fatal("rollback incorrect")
-	}
-	b, e := os.ReadFile(filepath.Join(dir, "approved.json"))
-	var restored Tuning
-	if e != nil || json.Unmarshal(b, &restored) != nil || restored.Clock != 740 {
-		t.Fatal("rollback not durable")
-	}
-	if _, e = os.Stat(filepath.Join(dir, "pending.json")); !os.IsNotExist(e) {
-		t.Fatal("journal not cleared")
 	}
 }
 func TestTemperature(t *testing.T) {
@@ -119,30 +71,6 @@ func TestBootRollbackRetriesWithoutLatchingFault(t *testing.T) {
 	}
 	if c.halted || c.pending != nil || c.approved != previous {
 		t.Fatal("boot retry failed")
-	}
-}
-
-// Confirmation must not race the periodic safety loop after the deadline.
-func TestExpiredTrialCannotBeConfirmed(t *testing.T) {
-	dir := t.TempDir()
-	old := Tuning{430, 600, 100, "fixed"}
-	c := &Controller{dir: dir, approved: old, pending: &Pending{old, Tuning{430, 625, 100, "fixed"}},
-		sessions: map[string]Session{"test": {time.Now().Add(time.Minute)}},
-		lastGood: time.Now(), started: time.Now().Add(-4 * time.Minute), deadline: time.Now().Add(-time.Second),
-		samples: 20, device: map[string]any{"accepted": float64(2)}}
-	req := httptest.NewRequest("POST", "http://miner/api/confirm", strings.NewReader(`{}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.AddCookie(&http.Cookie{Name: "paperclip", Value: "test"})
-	w := httptest.NewRecorder()
-	c.handler(w, req)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expired trial confirmed: %d", w.Code)
-	}
-	if c.approved != old || c.pending == nil {
-		t.Fatal("expired confirmation changed approved settings")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "approved.json")); !os.IsNotExist(err) {
-		t.Fatal("expired confirmation wrote settings")
 	}
 }
 
@@ -195,41 +123,5 @@ func TestDiagnosticsUsesNativeAuthentication(t *testing.T) {
 	c.handler(w, r)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "chip temperatures") {
 		t.Fatal(w.Code, w.Body.String())
-	}
-}
-
-func TestConfirmSavedClock(t *testing.T) {
-	dir := t.TempDir()
-	old := Tuning{430, 525, 100, "fixed"}
-	next := Tuning{430, 550, 40, "curve"}
-	for _, saved := range []Tuning{old, next} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			json.NewEncoder(w).Encode(map[string]string{"manualPowerplan": saved.Powerplan()})
-		}))
-		now := time.Now()
-		c := Controller{backend: server.URL, client: server.Client(), dir: dir, approved: old, pending: &Pending{old, next}, sessions: map[string]Session{"test": {now.Add(time.Minute)}}, samples: 100, deadline: now.Add(time.Minute), window: trialWindow{start: now.Add(-6 * time.Minute), last: now, progress: now, accepted: 1}}
-		if err := atomicJSON(filepath.Join(dir, "pending.json"), c.pending); err != nil {
-			t.Fatal(err)
-		}
-		r := httptest.NewRequest("POST", "http://miner/api/confirm", strings.NewReader("{}"))
-		r.Header.Set("Content-Type", "application/json")
-		r.AddCookie(&http.Cookie{Name: "paperclip", Value: "test"})
-		w := httptest.NewRecorder()
-		c.handler(w, r)
-		server.Close()
-		if saved == old {
-			if w.Code == 200 || c.pending == nil || c.approved != old {
-				t.Fatal("unverified plan committed")
-			}
-			continue
-		}
-		var plan Tuning
-		b, err := os.ReadFile(filepath.Join(dir, "approved.json"))
-		if w.Code != 200 || err != nil || json.Unmarshal(b, &plan) != nil || plan != next || c.pending != nil {
-			t.Fatal("confirmed plan lost")
-		}
-		if _, err = os.Stat(filepath.Join(dir, "pending.json")); !os.IsNotExist(err) {
-			t.Fatal("stale rollback journal")
-		}
 	}
 }

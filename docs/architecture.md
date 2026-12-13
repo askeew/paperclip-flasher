@@ -11,10 +11,16 @@ local control service on port 8088. CORS permits only the same hostname on the
 expected local ports. No remote scripts, analytics, or cloud account are used.
 Do not expose these legacy HTTP services directly to the Internet.
 
-`approved.json` is the last confirmed clock/voltage/fan profile. `pending.json`
-is written atomically before a trial. At startup the launcher restores the old hardware parameters on disk before
-starting the native mining supervisor; the controller then completes API recovery. `halted.json` retains a thermal/fan/telemetry stop across
-controller restarts; inspect the miner and use **Resume confirmed settings**.
+`POST /api/tuning` requires an authenticated session, fresh telemetry and
+the previously displayed plan in `expected`. A stale edit cannot overwrite a
+newer save. Reapplying the saved plan is a no-op. The controller records the
+previous profile in `pending.json` before changing the native power plan.
+It reads back the plan, restarts the engine, writes `approved.json`, then
+clears the recovery record. An interrupted write is recovered at startup.
+Hardware errors and pool shares are diagnostic counters only.
+
+`halted.json` retains a thermal, fan or telemetry stop across controller
+restarts. Inspect the cause before restarting the miner.
 `network-pending.json` similarly retains the previous network configuration.
 
 An independent supervisor checks the controller heartbeat. On a stall it pauses
@@ -26,12 +32,13 @@ No tuning feature depends on leaving a browser or the installer open.
 The native driver still expects the name `blake2b(SC)`. Only the user-facing name
 is `blake2b(XBT)`. Changing the driver identifier would break algorithm selection.
 
-## If a trial fails
+## If a save fails
 
-Leave the miner powered and wait for automatic rollback. If the device is fully
-unresponsive, power-cycle it once. The previous settings are restored at boot.
-If mining remains stopped, inspect cooling and the dashboard fault message before
-resuming. Do not delete `pending.json` to force a failed trial through.
+Check the saved and live settings after reconnecting. The controller restores
+the previous settings on a failed write or readback. If recovery fails it
+stops mining and retains `pending.json` for startup recovery. Do not delete
+the recovery record. After a successful save, change an unstable profile
+manually in **Overclock**.
 
 ## Restoring the original dashboard
 

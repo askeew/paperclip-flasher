@@ -1,6 +1,6 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Paperclip Miner</title><link rel="icon" type="image/svg+xml" href="/paperclip.svg"><link rel="stylesheet" href="/style.css?v=miner7"><script defer src="/app.js?v=miner7"></script><script defer src="/settings.js?v=miner7"></script></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Paperclip Miner</title><link rel="icon" type="image/svg+xml" href="/paperclip.svg"><link rel="stylesheet" href="/style.css?v=miner8"><script defer src="/app.js?v=miner8"></script><script defer src="/settings.js?v=miner8"></script></head><body>
 
-<header><a class="brand" href="/"><img src="/paperclip.svg" alt="">Paperclip <span>Miner</span></a><div class="tools"><span id="connection">Connecting</span><button id="theme" aria-label="Switch color theme"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path class="moon" d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></g></svg></button></div></header><nav aria-label="Main navigation"><a href="#overview">Overview</a><a href="#mining">Mining</a><a href="#network">Network</a><a href="#system">System</a><a href="#diagnostics">Diagnostics</a></nav>
+<header><a class="brand" href="/"><img src="/paperclip.svg" alt="">Paperclip <span>Miner</span></a><div class="tools"><span id="connection">Connecting</span><button id="theme" aria-label="Switch color theme"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path class="moon" d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></g></svg></button></div></header><nav aria-label="Main navigation"><a href="#overview">Overview</a><a href="#mining">Mining</a><a href="#overclock">Overclock</a><a href="#network">Network</a><a href="#system">System</a><a href="#diagnostics">Diagnostics</a></nav>
 
 <main><div class="heading"><div><p class="eyebrow">Goldshell KD Box · Preview</p><h1>Mining overview</h1></div><button id="unlock">Unlock controls</button></div><p id="feedback" hidden role="alert"></p><p id="notice" role="status">Connecting to miner…</p>
 
@@ -23,20 +23,51 @@
 <div data-page="overview"><section class="stats" aria-label="Mining statistics"><article><label>Hashrate</label><strong id="hash">—</strong><small>GH/s · current / average</small></article><article><label>Temperature</label><strong id="temp">—</strong><small>Reported / hottest chip</small></article><article><label>Accepted / rejected</label><strong id="shares">—</strong><small>Pool shares</small></article><article><label>Hardware errors</label><strong id="errors">—</strong><small id="error-count">Invalid nonces, not rejected shares</small></article></section>
 
 <section class="card"><div class="heading"><h2>Hashrate history</h2><span><label class="sr" for="range">History range</label><select id="range"><option value="60">Last hour</option><option value="180">Last 3 hours</option><option value="288" selected>Last 288 minutes</option></select></span></div><div class="chart-frame"><svg id="chart" preserveAspectRatio="none" viewBox="0 0 1000 180" role="img" aria-label="Hashrate history"></svg><p id="chart-message">Loading history…</p></div><div class="axis"><span id="range-start"></span><span id="range-high"></span><span id="range-end"></span></div></section>
-<div class="equipment"><section class="card"><h2>Operating point</h2><dl><dt>Clock</dt><dd id="actual-clock">—</dd><dt>Voltage</dt><dd id="actual-voltage">—</dd><dt>Algorithm</dt><dd id="actual-algo">—</dd></dl><a href="#mining">Mining settings →</a></section>
+<div class="equipment"><section class="card"><h2>Operating point</h2><dl><dt>Clock</dt><dd id="actual-clock">—</dd><dt>Voltage</dt><dd id="actual-voltage">—</dd><dt>Algorithm</dt><dd id="actual-algo">—</dd></dl><a href="#overclock">Overclock settings →</a></section>
 <section class="card"><h2>Cooling</h2><dl><dt>Fan speed</dt><dd id="actual-rpm">—</dd><dt>Fan output</dt><dd id="actual-duty">—</dd><dt>Saved mode</dt><dd id="actual-mode">—</dd></dl><a href="#diagnostics">Chip diagnostics →</a></section></div>
 
-</div><div data-page="mining" hidden><div class="columns"><section class="card"><h2>Cooling & performance</h2><p>After warmup, the miner checks for five minutes of stable work with no new hardware errors and at least one accepted share. Confirm within ten minutes or the previous settings return.</p>
-
-<form id="tuning"><label for="clock">Clock frequency · MHz</label><input id="clock" type="number" min="500" max="800" step="5" value="740" required><small>500–800 MHz. Increase by up to 25 MHz per trial.</small>
-
-<label for="voltage">Core voltage · mV</label><input id="voltage" type="number" min="400" max="430" step="5" value="430" required><small>400–430 mV (0.400–0.430 V). Change by 5 mV per trial. Above-stock voltage is disabled.</small><p id="live-tuning">Reading live settings…</p><label for="mode">Fan control</label><select id="mode"><option value="fixed">Fixed speed</option><option value="curve">Temperature curve</option></select><label for="fan">Fan speed / curve minimum · %</label><input id="fan" type="range" min="80" max="100" value="100"><output id="fan-value">100%</output><small>Curve mode allows 40–100%. The hotter of the average and peak readings sets the speed, rising from the minimum at 60°C to full at 80°C. Fixed mode requires at least 80%. Thermal shutdown remains enabled.</small><button type="submit">Try settings</button></form>
-
-<div id="trial" hidden role="status"><progress id="progress" aria-label="Trial time elapsed" max="600"></progress><strong id="countdown"></strong><div class="actions"><button id="confirm">Keep settings</button><button id="revert" class="secondary">Revert now</button></div></div><p id="fans">Fan telemetry loading…</p></section>
-
-<section class="card"><h2>Mining algorithm</h2><p>Use a pool that supports the selected algorithm. Changing algorithms restarts the mining engine.</p><label for="algo">Algorithm</label><select id="algo"><option value="1">blake2b(XBT)</option><option value="0">blake2s(KDA)</option></select><button id="switch">Apply algorithm</button><h2 class="spaced">Recovery</h2><p>Pending trials restore the previous clock, voltage and fan settings automatically. Reboot recovery does not require the installer to be running.</p><p>Lost telemetry, low fan RPM, or overheating stops mining while keeping management access available. A pending tuning trial restores the last confirmed settings on restart.</p></section></div>
-
-</div><div id="extra-pages"></div><button id="resume" class="secondary" hidden>Resume confirmed settings after inspection</button><footer><img src="/paperclip.svg" alt=""><span>Paperclip · Local controls. No cloud account.</span><a class="support-link" href="https://pool.paperclippool.xyz/support" target="_blank" rel="noopener noreferrer">Support Paperclip</a></footer></main>
+</div><div data-page="mining" hidden><div class="spaced"><section class="card"><h2>Mining algorithm</h2><p>Use a pool that supports the selected algorithm. Changing algorithms restarts the mining engine.</p><label for="algo">Algorithm</label><select id="algo"><option value="1">blake2b(XBT)</option><option value="0">blake2s(KDA)</option></select><button id="switch">Apply algorithm</button></section></div></div>
+<div data-page="overclock" hidden>
+<form id="tuning">
+ <div class="columns">
+  <section class="card">
+   <h2>ASIC settings</h2>
+   <label for="clock">Frequency</label>
+   <div class="stepper">
+    <button type="button" class="secondary" data-step="-1" aria-label="Decrease frequency">−</button>
+    <select id="clock" required></select>
+    <button type="button" class="secondary" data-step="1" aria-label="Increase frequency">+</button>
+   </div>
+   <label for="voltage">Core voltage</label>
+   <div class="stepper">
+    <button type="button" class="secondary" data-step="-1" aria-label="Decrease voltage">−</button>
+    <select id="voltage" required></select>
+    <button type="button" class="secondary" data-step="1" aria-label="Increase voltage">+</button>
+   </div>
+   <p>Change one setting at a time. Watch hashrate, chip temperature and hardware errors after each change.</p>
+  </section>
+  <section class="card">
+   <h2>Cooling</h2>
+   <label for="mode">Fan control</label>
+   <select id="mode"><option value="fixed">Fixed speed</option><option value="curve">Temperature curve</option></select>
+   <label for="fan"><span id="fan-label">Fan speed</span><output id="fan-value" for="fan"></output></label>
+   <input id="fan" type="range" min="80" max="100" value="100">
+   <small id="fan-hint"></small>
+   <p id="fans">Waiting for fan readings…</p>
+  </section>
+ </div>
+ <div class="save-bar"><div><strong id="save-state" role="status">Loading settings…</strong><small>Saving restarts the mining engine. Settings persist across reboots.</small></div>
+  <div class="actions"><button type="button" class="secondary" id="reset-tuning" disabled>Reset edits</button><button type="submit" id="save-tuning" disabled>Save &amp; restart</button></div>
+ </div>
+</form>
+<section class="card readback">
+ <h2>Operating point</h2>
+ <table><thead><tr><th scope="col">Settings</th><th scope="col">Frequency</th><th scope="col">Voltage</th><th scope="col">Fan</th></tr></thead>
+ <tbody><tr><th scope="row">Saved</th><td id="plan-clock"></td><td id="plan-voltage"></td><td id="plan-fan"></td></tr>
+ <tr><th scope="row">Live</th><td id="live-clock"></td><td id="live-voltage"></td><td id="live-fan"></td></tr></tbody></table>
+ <p id="live-tuning"></p>
+</section>
+</div><div id="extra-pages"></div><button id="resume" class="secondary" hidden>Resume saved settings after inspection</button><footer><img src="/paperclip.svg" alt=""><span>Paperclip · Local controls. No cloud account.</span><a class="support-link" href="https://pool.paperclippool.xyz/support" target="_blank" rel="noopener noreferrer">Support Paperclip</a></footer></main>
 
 <dialog id="login"><form id="login-form"><h2>Unlock miner controls</h2><p>Use your existing miner dashboard password.</p><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required><div class="actions"><button>Unlock</button><button type="button" id="cancel" class="secondary">Cancel</button></div></form></dialog></body></html>
 

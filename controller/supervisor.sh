@@ -11,7 +11,7 @@ while :; do
         case "$last" in ''|*[!0-9]*) last=0;; esac
         test "$last" -ge "$started" || last=0
         if { test "$last" -gt 0 && test $((now-last)) -gt 45; } || { test "$last" = 0 && test $((now-started)) -gt 180; }; then
-            # Independent watchdog covers a wedged controller, including a trial.
+            # Independent watchdog covers a wedged controller.
             for p in $(pidof xminerd); do kill -STOP "$p"; done
             for p in $(pidof intminer kdaminer); do kill -KILL "$p"; done
             echo 100 >/sys/class/fans/fan0/lvl
