@@ -422,7 +422,7 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if r.Method == "GET" && r.URL.Path == "/api/status" {
-		jsonReply(w, 200, map[string]any{"algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "read_only": c.readOnly, "trial_wait": c.trialWait(time.Now()), "seconds_left": max(0, int(time.Until(c.deadline).Seconds())), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
+		jsonReply(w, 200, map[string]any{"version": "0.1.3", "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "read_only": c.readOnly, "trial_wait": c.trialWait(time.Now()), "seconds_left": max(0, int(time.Until(c.deadline).Seconds())), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
 		return
 	}
 	cookie, e := r.Cookie("paperclip")

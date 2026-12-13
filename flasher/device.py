@@ -217,7 +217,7 @@ class Device:
     def backup(self, destination):
         firmware = self.inspect()['firmware']
         destination = Path(destination)
-        destination.mkdir(parents=True, exist_ok=False)
+        destination.mkdir(mode=0o700, parents=True, exist_ok=False)
         paths = ['/etc/inittab', '/root/yottamc/index.html', '/root/settings/algosetting.json',
                  '/usr/config/minerd/settings/algosetting.json', '/usr/config/minerd/settings/.algosetting.json',
                  '/usr/config/minerd/settings/cpbsetting.json', '/usr/config/minerd/settings/.cpbsetting.json',

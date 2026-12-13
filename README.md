@@ -4,7 +4,7 @@ A local installer and replacement dashboard for the original Goldshell KDBox,
 with BLAKE2b mining, cooling controls, and recoverable tuning trials.
 
 **Experimental preview.** The adapter supports the original KDBox, board
-**MCB_V5_4**, ARMv7. The **0.1.2 prerelease supports 11 tested firmware versions**; see the
+**MCB_V5_4**, ARMv7. The **0.1.3 prerelease supports 11 tested firmware versions**; see the
 [firmware compatibility table](docs/firmware-compatibility.md) for additional
 supported versions and test results. Firmware 2.2.4 and unsupported hardware are rejected.
 This installs reversible files over SSH; it does not flash a complete firmware
@@ -23,7 +23,40 @@ Back up your miner before making changes. Automatic rollback and thermal checks
 reduce risk but cannot guarantee recovery or prevent every failure. This software
 is provided without warranty; see [LICENSE](LICENSE).
 
-## What's new in 0.1.2
+## Linux terminal installer
+
+Download the **Linux CLI x64** archive from the [0.1.3 preview](https://github.com/connorslab/paperclip-flasher/releases/tag/v0.1.3).
+Run the executable as your normal user from an interactive terminal. The binary
+includes Python, the ARM controller and the dashboard. No desktop is required.
+
+```sh
+tar -xzf PaperclipFlasher-0.1.3-Linux-CLI-x64.tar.gz
+./paperclip-flasher --version
+./paperclip-flasher inspect 192.168.1.50
+./paperclip-flasher install 192.168.1.50
+```
+
+Replace the example IP with your miner's address. Compare the displayed SSH
+fingerprint with your device before accepting. Only install can enable SSH
+if the stock service is disabled. After the compatibility check, type
+`install` to back up the device and apply changes. Keep the backup private.
+The normal installer refuses to overwrite a miner with an active safety stop.
+
+For a separate backup, use `./paperclip-flasher backup 192.168.1.50 --backup-dir ~/kd-backup`
+with a new directory. To restore the saved configuration on that same miner
+and firmware, use `./paperclip-flasher restore 192.168.1.50 ~/kd-backup`.
+Confirming restore restarts the miner. This is a configuration backup, not a
+firmware image. For source use, replace `./paperclip-flasher` with
+`python -m flasher.cli` after building the controller.
+
+## What's new in 0.1.3
+
+The dashboard shows trial progress, the reason confirmation is unavailable,
+and a retained safety stop even when stock services cannot start. Curve mode
+can now use a 40% minimum and responds to the hotter sensor. Confirmation
+requires stable mining and verifies the saved power plan.
+
+## Connection and backup safeguards
 
 This version adds bounded retries for SSH greetings and read-only device
 checks, explicit connection progress, verified backup/file transfers, and a
@@ -37,7 +70,7 @@ commands are never automatically replayed after a lost connection.
 ## Use it
 
 1. Put your computer and miner on the same trusted LAN.
-2. Download the Windows or Linux build from the [0.1.2 prerelease](https://github.com/connorslab/paperclip-flasher/releases/tag/v0.1.2),
+2. Download the Windows or Linux build from the [0.1.3 prerelease](https://github.com/connorslab/paperclip-flasher/releases/tag/v0.1.3),
    extract the archive, and open `PaperclipFlasher`. Archive checksums are included
    in `SHA256SUMS.txt`. Linux may require marking the file executable.
 3. Enter the miner's IP, SSH password, and dashboard password.
@@ -117,7 +150,7 @@ guarantee against hardware failure. Firmware 2.0.6 uses tighter shutdown limits
 
 ## Build from source
 
-Install Python 3.12+, Tk support, and Go 1.27.3. On Linux, Tk may be supplied by
+Install Python 3.12+ and Go 1.27.3. Only the desktop installer requires Tk. On Linux, Tk may be supplied by
 your distribution's `python3-tk` package.
 
 ```text
@@ -143,7 +176,7 @@ release. See [architecture and recovery](docs/architecture.md).
 ## Connection troubleshooting
 
 - **SSH greeting timed out:** verify the IP opens the miner dashboard and let it
-  finish booting. The 0.1.2 candidate makes up to four connection attempts with a
+  finish booting. The installer makes up to four connection attempts with a
   30-second greeting timeout. If those fail, power-cycle the miner once and retry.
 - **Password rejected:** enter the SSH root password for the installed firmware,
   not the dashboard password. Authentication failures are not retried.

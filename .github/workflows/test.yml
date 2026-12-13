@@ -27,6 +27,12 @@ jobs:
           GOARM: '7'
           CGO_ENABLED: '0'
       - run: python -m PyInstaller --noconfirm --onefile --windowed --name PaperclipFlasher --add-data "build/paperclip-controller:build" --add-data "controller:controller" launcher.py
+      - name: Build and smoke test Linux terminal installer
+        if: runner.os == 'Linux'
+        run: |
+          python -m PyInstaller --noconfirm --onefile --console --exclude-module tkinter --name paperclip-flasher --add-data "build/paperclip-controller:build" --add-data "controller:controller" cli_launcher.py
+          env -u DISPLAY dist/paperclip-flasher --version
+          env -u DISPLAY dist/paperclip-flasher install --help
       - uses: actions/upload-artifact@v4
         with:
           name: PaperclipFlasher-${{ matrix.os }}-preview
