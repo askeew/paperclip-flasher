@@ -3,16 +3,17 @@ package main
 import "time"
 
 // A cold engine can report RPM before the commanded fan speed has settled.
-// Allow one two-second recheck during startup only; persistent faults still stop.
-func fanReady(read func() (int, error), startup bool, wait func(time.Duration)) bool {
-	rpm, err := read()
-	if err == nil && rpm >= 3000 {
-		return true
+// Recheck at full duty for up to six seconds during spin-up.
+func fanReady(read func() (int, error), startup bool, wait func(time.Duration), duty int) bool {
+	minimum := max(1500, 3000*duty/100)
+	for attempt := 0; ; attempt++ {
+		rpm, err := read()
+		if err == nil && rpm >= minimum {
+			return true
+		}
+		if !startup || attempt == 3 {
+			return false
+		}
+		wait(2 * time.Second)
 	}
-	if !startup {
-		return false
-	}
-	wait(2 * time.Second)
-	rpm, err = read()
-	return err == nil && rpm >= 3000
 }

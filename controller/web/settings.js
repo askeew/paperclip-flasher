@@ -9,12 +9,12 @@ const poolsCard=document.createElement('section');poolsCard.className='card spac
 $('pool-unlock').onclick=()=>$('login').showModal();
 let poolData=[],poolsEditable=false,wifiData={},cloudData={};
 function pageName(){const p=location.hash.slice(1);return ['mining','network','system','diagnostics'].includes(p)?p:'overview'}
-async function loadPage(){const page=pageName();document.querySelector("h1").textContent=({overview:"Your miner, at a glance.",mining:"Mining & performance",network:"Network connections",system:"Device settings",diagnostics:"Miner diagnostics"})[page];document.querySelectorAll('[data-page]').forEach(el=>el.hidden=el.dataset.page!==page);document.querySelectorAll('nav a').forEach(el=>el.setAttribute('aria-current',el.hash==='#'+page?'page':'false'));try{
+async function loadPage(){const page=pageName();document.querySelector("h1").textContent=({overview:"Mining overview",mining:"Mining & performance",network:"Network connections",system:"Device settings",diagnostics:"Miner diagnostics"})[page];document.querySelectorAll('[data-page]').forEach(el=>el.hidden=el.dataset.page!==page);document.querySelectorAll('nav a').forEach(el=>el.setAttribute('aria-current',el.hash==='#'+page?'page':'false'));try{
  if(page==='mining')await loadPools();
  if(page==='network'){const n=await api('network');$('dhcp').checked=n.useDHCP;$('auto-dns').checked=n.useAuto;for(const [id,k]of [['ip','IPv4addr'],['mask','Subnetmask'],['gateway','Router'],['dns1','DNS1'],['dns2','DNS2']])$(id).value=n.setIP?.[k]||'';networkFields();await loadWifi()}
  if(page==='system'){const v=await api('system');$('system-info').textContent=Object.entries(v).map(([k,v])=>`${k}: ${v}`).join('\n');const settings=await api('device-settings');$('identify').checked=settings.ledcontrol;cloudData=await api('cloud');$('cloud-enable').checked=cloudData.enable;$('cloud-key').value=cloudData.userkey||'';try{const rgb=await api('rgb');$('rgb-panel').hidden=!rgb;if(rgb)$('rgb-json').value=JSON.stringify(rgb,null,2)}catch(e){$('rgb-panel').hidden=true}}
  if(page==='diagnostics')await diagnostic();
- }catch(e){$('notice').textContent=e.message}}
+ }catch(e){$('feedback').textContent=e.message;$('feedback').hidden=false}}
 window.addEventListener('hashchange',loadPage);loadPage();
 function networkFields(){for(const id of ['ip','mask','gateway'])$(id).disabled=$('dhcp').checked;for(const id of ['dns1','dns2'])$(id).disabled=$('auto-dns').checked}
 $('dhcp').onchange=networkFields;$('auto-dns').onchange=networkFields;
@@ -60,7 +60,12 @@ $('identify').onchange=()=>action(()=>api('identify',{enabled:$('identify').chec
 $('password-form').onsubmit=e=>{e.preventDefault();action(async()=>{await api('password',{old:$('old-password').value,new:$('new-password').value,confirm:$('confirm-password').value});$('password-form').reset();$('unlock').textContent='Unlock controls';$('notice').textContent='Password changed. Unlock again with your new password.'})};
 $('logout').onclick=()=>action(async()=>{await api('logout',{});$('unlock').textContent='Unlock controls';await loadPools()});$('reboot').onclick=()=>{if(prompt('Type REBOOT to restart the miner.')==='REBOOT')action(()=>api('reboot',{confirm:'REBOOT'}))};
 $('cloud-form').onsubmit=e=>{e.preventDefault();action(()=>api('cloud',{...cloudData,enable:$('cloud-enable').checked,userkey:$('cloud-key').value||null}))};$('rgb-save').onclick=()=>action(()=>api('rgb',JSON.parse($('rgb-json').value)));
-async function diagnostic(){const v=await api('diagnostics?kind='+$('diagnostic-kind').value);$('diagnostic-output').textContent=v.body;$('chips').replaceChildren();if($('diagnostic-kind').value==='icinfo'){const chips=JSON.parse(v.body).drawdata?.flat()||[];chips.forEach(c=>{const card=document.createElement('div');card.className='chip';card.textContent=`Chip ${c.chipindex}\n${c.temp}°C\n${c.hwerr} HW errors`;$('chips').append(card)})}}
+async function diagnostic(){const kind=$('diagnostic-kind').value;
+ const v=await api('diagnostics?kind='+kind);
+ if(kind!==$('diagnostic-kind').value)return;
+ if(typeof v?.body!=='string')throw Error('The miner returned no diagnostic data.');
+ $('diagnostic-output').textContent=v.body;$('chips').replaceChildren();if($('diagnostic-kind').value==='icinfo'){let chips;
+ try{chips=JSON.parse(v.body).drawdata.flat()}catch{throw Error('Chip readings are unavailable. The raw response is shown below.')}chips.forEach(c=>{const card=document.createElement('div');card.className='chip';card.textContent=`Chip ${c.chipindex}\n${c.temp}°C\n${c.hwerr} HW errors`;$('chips').append(card)})}}
 $('diagnostic-load').onclick=()=>action(diagnostic);$('diagnostic-kind').onchange=()=>action(diagnostic);$('diagnostic-save').onclick=()=>{const url=URL.createObjectURL(new Blob([$('diagnostic-output').textContent],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download='paperclip-'+$('diagnostic-kind').value+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 
 setInterval(()=>{if(pageName()==="mining"&&!busy)loadPools()},10000);

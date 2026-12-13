@@ -336,15 +336,20 @@ class Device:
             self.command('sync; mount -o remount,ro /')
         progress('Checking that the new dashboard is responding…')
         ready = False
+        state = None
         for attempt in range(10):
             try:
                 state = self._api_once('/api/status')
+                if isinstance(state, dict) and state.get('halted'):
+                    break
                 if isinstance(state, dict) and {'device', 'approved', 'stale', 'halted'} <= state.keys() and not state['stale']:
                     ready = True
                     break
             except (OSError, paramiko.SSHException, http.client.HTTPException, ValueError, RuntimeError):
                 pass
             time.sleep(2)
+        if not ready and isinstance(state, dict) and state.get('halted'):
+            raise RuntimeError('Safety stop retained. Check the dashboard before resuming mining. Backup: ' + str(backup))
         if not ready:
             raise RuntimeError('Files were installed, but dashboard startup could not be confirmed. Mining has not been verified.')
         progress('Installed. Configure mining pools at http://' + self.host + '/ . Recovery backup: ' + str(backup))

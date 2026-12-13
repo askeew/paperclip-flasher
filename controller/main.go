@@ -37,27 +37,29 @@ type Pending struct {
 }
 type Session struct{ Expires time.Time }
 type Controller struct {
-	firmware                                     string
-	mu                                           sync.Mutex
-	dir                                          string
-	backend                                      string
-	algorithm                                    int
-	engineGrace                                  time.Time
-	reload                                       func() error
-	cfg                                          Config
-	client                                       *http.Client
-	token                                        string
-	approved                                     Tuning
-	pending                                      *Pending
-	started, deadline, lastGood, boot            time.Time
-	baselineHW, baselineNonces, baselineAccepted float64
-	samples                                      int
-	message                                      string
-	halted                                       bool
-	sessions                                     map[string]Session
-	device                                       map[string]any
-	networkPending                               *NetworkTrial
-	recovering                                   bool
+	firmware                          string
+	mu                                sync.Mutex
+	dir                               string
+	backend                           string
+	algorithm                         int
+	engineGrace                       time.Time
+	reload                            func() error
+	cfg                               Config
+	client                            *http.Client
+	token                             string
+	approved                          Tuning
+	pending                           *Pending
+	started, deadline, lastGood, boot time.Time
+	window                            trialWindow
+	fanDuty                           int
+	readOnly                          bool
+	samples                           int
+	message                           string
+	halted                            bool
+	sessions                          map[string]Session
+	device                            map[string]any
+	networkPending                    *NetworkTrial
+	recovering                        bool
 }
 
 func atomicJSON(path string, value any) error {
@@ -130,6 +132,17 @@ func (c *Controller) login(password string) (string, error) {
 	}
 	return v["JWT Token"], nil
 }
+func (c *Controller) verifyPlan(t Tuning) error {
+	b, err := c.nativeOnce("GET", "/mcb/setting", nil, false)
+	var saved struct {
+		Plan string `json:"manualPowerplan"`
+	}
+	if err != nil || json.Unmarshal(b, &saved) != nil || strings.Join(strings.Fields(saved.Plan), " ") != t.Powerplan() {
+		return errors.New("stock power plan could not be verified. Trial remains unconfirmed")
+	}
+	return nil
+}
+
 func (c *Controller) apply(t Tuning) error {
 	token, err := c.login(c.cfg.AdminPassword)
 	if err != nil {
@@ -219,9 +232,11 @@ func temperature(v any) (float64, bool) {
 }
 func (c *Controller) safety() {
 	// Keep cooling at full speed while the native engine initializes telemetry.
+	c.mu.Lock()
 	if time.Now().Before(c.engineGrace) {
 		c.fans(100)
 	}
+	c.mu.Unlock()
 	b, err := c.native("GET", "/mcb/cgminer?cgminercmd=devs", nil, false)
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -275,7 +290,14 @@ func (c *Controller) safety() {
 	if c.pending != nil {
 		t = c.pending.Candidate
 	}
-	c.fans(t.FanAt(temp))
+	duty := t.FanAt(max(temp, peak))
+	if time.Now().Before(c.engineGrace) {
+		duty = 100
+	}
+	rising := duty > c.fanDuty
+	c.fanDuty = duty
+	c.fans(duty)
+	d["fan_duty"] = duty
 	for i := 0; i < 2; i++ {
 		readRPM := func() (int, error) {
 			b, e := os.ReadFile(fmt.Sprintf("/sys/class/fans/fan%d/rpm", i))
@@ -284,11 +306,11 @@ func (c *Controller) safety() {
 			}
 			return strconv.Atoi(strings.TrimSpace(string(b)))
 		}
-		if !fanReady(readRPM, time.Now().Before(c.engineGrace), time.Sleep) {
+		if !fanReady(readRPM, rising || time.Now().Before(c.engineGrace), time.Sleep, duty) {
 			if c.pending != nil {
 				_ = c.rollback("Fan RPM fault")
 			}
-			c.stop("Fan RPM below 3000; mining stopped")
+			c.stop(fmt.Sprintf("Fan %d failed RPM check at %d%% output", i+1, duty))
 			return
 		}
 	}
@@ -297,16 +319,12 @@ func (c *Controller) safety() {
 			_ = c.rollback("Live clock or voltage did not match the trial")
 			return
 		}
-		if number(d["nonces"]) < c.baselineNonces || number(d["accepted"]) < c.baselineAccepted {
-			c.baselineHW = 0
-			c.baselineNonces = 0
-			c.baselineAccepted = 0
+		if temp >= min(82, averageLimit-2) || peak >= min(88, peakLimit-2) {
+			_ = c.rollback("Temperature too high for tuning")
+		} else if reason := c.observeTrial(d, time.Now()); reason != "" {
+			_ = c.rollback(reason)
 		}
-		c.samples++
-		rate, valid := errorRate(c.baselineHW, c.baselineNonces, number(d["hwerrors"]), number(d["nonces"]))
-		if temp >= 82 || number(d["peak_temp"]) >= 88 || (valid && number(d["nonces"])-c.baselineNonces >= 500 && rate > 1) {
-			_ = c.rollback("Unstable trial; previous settings restored")
-		}
+
 	}
 }
 func jsonReply(w http.ResponseWriter, status int, v any) {
@@ -350,6 +368,10 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 			jsonReply(w, 415, map[string]string{"error": "JSON required"})
 			return
 		}
+	}
+	if c.readOnly && (r.Method != "GET" || r.URL.Path != "/api/status") {
+		jsonReply(w, 503, map[string]string{"error": "Safety stop retained. Stock controller unavailable."})
+		return
 	}
 	if r.URL.Path == "/api/login" && r.Method == "POST" {
 		var q struct {
@@ -400,7 +422,7 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if r.Method == "GET" && r.URL.Path == "/api/status" {
-		jsonReply(w, 200, map[string]any{"algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "seconds_left": max(0, int(time.Until(c.deadline).Seconds())), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
+		jsonReply(w, 200, map[string]any{"algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "read_only": c.readOnly, "trial_wait": c.trialWait(time.Now()), "seconds_left": max(0, int(time.Until(c.deadline).Seconds())), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
 		return
 	}
 	cookie, e := r.Cookie("paperclip")
@@ -443,11 +465,9 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 			if err == nil {
 				c.pending = &p
 				c.started = time.Now()
-				c.deadline = c.started.Add(3 * time.Minute)
+				c.deadline = c.started.Add(10 * time.Minute)
 				c.samples = 0
-				c.baselineHW = number(c.device["hwerrors"])
-				c.baselineNonces = number(c.device["nonces"])
-				c.baselineAccepted = number(c.device["accepted"])
+				c.window = trialWindow{}
 				err = c.apply(t)
 				if err != nil {
 					_ = c.rollback("Trial apply failed")
@@ -457,10 +477,16 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case r.URL.Path == "/api/confirm" && r.Method == "POST":
-		if c.pending == nil || !time.Now().Before(c.deadline) || time.Now().Before(c.engineGrace) || time.Since(c.started) < 60*time.Second || c.samples < 10 || time.Since(c.lastGood) > 10*time.Second || number(c.device["accepted"]) <= c.baselineAccepted {
-			err = errors.New("wait for 60 seconds of healthy mining and a new accepted share")
+		if reason := c.trialWait(time.Now()); reason != "" {
+			err = errors.New(reason)
 		} else {
-			err = atomicJSON(filepath.Join(c.dir, "approved.json"), c.pending.Candidate)
+			err = c.verifyPlan(c.pending.Candidate)
+			if err == nil && !time.Now().Before(c.deadline) {
+				err = errors.New("trial expired during verification")
+			}
+			if err == nil {
+				err = atomicJSON(filepath.Join(c.dir, "approved.json"), c.pending.Candidate)
+			}
 			if err == nil {
 				err = os.Remove(filepath.Join(c.dir, "pending.json"))
 				if err == nil {
@@ -574,7 +600,11 @@ func main() {
 		c.pending = &p
 	}
 	ready := false
-	for i := 0; i < 45; i++ {
+	attempts := 45
+	if _, err := os.Stat(filepath.Join(c.dir, "halted.json")); err == nil {
+		attempts = 2
+	}
+	for i := 0; i < attempts; i++ {
 		b, e = c.native("GET", "/mcb/status", nil, false)
 		var id map[string]any
 		if e == nil && json.Unmarshal(b, &id) == nil {
@@ -601,6 +631,19 @@ func main() {
 		time.Sleep(2 * time.Second)
 	}
 	if !ready {
+		if _, err := os.Stat(filepath.Join(c.dir, "halted.json")); err == nil {
+			c.stop("Safety stop retained")
+			c.readOnly = true
+			go func() {
+				for {
+					c.fans(100)
+					_ = os.WriteFile("/tmp/paperclip-heartbeat", []byte(strconv.FormatInt(time.Now().Unix(), 10)), 0600)
+					time.Sleep(3 * time.Second)
+				}
+			}()
+			c.serve(*listen)
+			return
+		}
 		log.Fatal("stock controller not ready")
 	}
 	if c.cfg.FallbackPassword != "" {
@@ -676,11 +719,14 @@ func main() {
 			time.Sleep(3 * time.Second)
 		}
 	}()
+	c.serve(*listen)
+}
+func (c *Controller) serve(listen string) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/", c.handler)
 	web, _ := fs.Sub(assets, "web")
 	mux.Handle("/", http.FileServer(http.FS(web)))
-	server := http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
+	server := http.Server{Addr: listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 	log.Fatal(server.ListenAndServe())
 }
 

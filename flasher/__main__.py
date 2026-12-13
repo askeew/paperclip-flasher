@@ -11,9 +11,20 @@ from .messages import error_message
 
 root = tk.Tk()
 root.title(f'Paperclip Flasher {__version__} · Preview')
-root.geometry('650x520')
+root.geometry('670x610')
+root.minsize(560, 600)
+style = ttk.Style(root)
+style.theme_use('clam')
+style.configure('.', background='#10273f', foreground='#fff9ed', font=('Segoe UI', 10))
+style.configure('TEntry', fieldbackground='#142e49', foreground='#fff9ed',
+                insertcolor='#ffffff', bordercolor='#395067', padding=7)
+style.configure('TButton', background='#ff9662', foreground='#10273f', padding=(16, 9))
+style.map('TButton', background=[('disabled', '#395067'), ('active', '#ffab82')],
+          foreground=[('disabled', '#c0cedd')])
+style.configure('Secondary.TButton', background='#142e49', foreground='#fff9ed')
+style.map('Secondary.TButton', background=[('active', '#395067')])
 frame = ttk.Frame(root, padding=24);frame.pack(fill='both', expand=True)
-ttk.Label(frame, text='Paperclip Flasher', font=('', 22, 'bold')).pack(anchor='w')
+ttk.Label(frame, text='Paperclip Flasher', font=('Segoe UI', 22, 'bold'),foreground='#ff9662').pack(anchor='w')
 ttk.Label(frame, text='Original KDBox · Windows and Linux · no firmware upgrade', wraplength=590).pack(anchor='w', pady=10)
 values = {}
 for key, label, secret in [('host','Miner IP address',False),('ssh','SSH root password',True),('web','Dashboard password',True)]:
@@ -85,7 +96,7 @@ def restore():
             if device:device.close()
             events.put(finish)
     threading.Thread(target=work,daemon=True).start()
-restore_button=ttk.Button(frame,text='Restore a recovery backup',command=restore);restore_button.pack(anchor='w',pady=10)
+restore_button=ttk.Button(frame,text='Restore a recovery backup',style='Secondary.TButton',command=restore);restore_button.pack(anchor='w',pady=10)
 def pump():
     while not events.empty():events.get()()
     root.after(100,pump)

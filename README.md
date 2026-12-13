@@ -97,8 +97,8 @@ Paperclip control flow and can remove settings; use the recovery guide first.
 | --- | --- |
 | Clock | 500–800 MHz; 5 MHz steps; increases limited to 25 MHz per trial |
 | Core voltage | 400–430 mV; 5 mV changes per trial; no above-stock voltage |
-| Fan output | 80–100%; fixed speed or a temperature curve |
-| Trial | 3 minutes; explicit confirmation after healthy mining and a new accepted share |
+| Fan output | 80–100% fixed or 40–100% curve minimum, full speed at 80°C using the hotter sensor |
+| Trial | 10 minutes including warmup. Confirm after five minutes of stable work with a new accepted share and no new hardware errors. |
 
 The controller records the previous settings before applying a trial, reloads
 the mining engine, and checks its **live** clock and voltage. Expiry, unstable
@@ -111,7 +111,7 @@ power cycle; the pending trial is recovered at the next boot.
 Thermal shutdown remains enabled. Missing temperatures, low fan RPM, average
 temperature at 84°C, or a reported chip temperature at 90°C stops mining and
 retains management access. Trials also roll back at lower temperature limits or
-an excessive invalid-nonce rate. These are conservative software limits, not a
+a new invalid nonce after warmup. Confirmation verifies the saved stock power plan. If a retained safety stop prevents stock startup, the dashboard shows the original fault in read-only mode. These are conservative software limits, not a
 guarantee against hardware failure. Firmware 2.0.6 uses tighter shutdown limits
 (80°C average / 85°C chip). Device-specific cooling still matters.
 

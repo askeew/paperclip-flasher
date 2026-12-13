@@ -129,7 +129,7 @@ func TestExpiredTrialCannotBeConfirmed(t *testing.T) {
 	c := &Controller{dir: dir, approved: old, pending: &Pending{old, Tuning{430, 625, 100, "fixed"}},
 		sessions: map[string]Session{"test": {time.Now().Add(time.Minute)}},
 		lastGood: time.Now(), started: time.Now().Add(-4 * time.Minute), deadline: time.Now().Add(-time.Second),
-		samples: 20, baselineAccepted: 1, device: map[string]any{"accepted": float64(2)}}
+		samples: 20, device: map[string]any{"accepted": float64(2)}}
 	req := httptest.NewRequest("POST", "http://miner/api/confirm", strings.NewReader(`{}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(&http.Cookie{Name: "paperclip", Value: "test"})
@@ -195,5 +195,41 @@ func TestDiagnosticsUsesNativeAuthentication(t *testing.T) {
 	c.handler(w, r)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "chip temperatures") {
 		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestConfirmSavedClock(t *testing.T) {
+	dir := t.TempDir()
+	old := Tuning{430, 525, 100, "fixed"}
+	next := Tuning{430, 550, 40, "curve"}
+	for _, saved := range []Tuning{old, next} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]string{"manualPowerplan": saved.Powerplan()})
+		}))
+		now := time.Now()
+		c := Controller{backend: server.URL, client: server.Client(), dir: dir, approved: old, pending: &Pending{old, next}, sessions: map[string]Session{"test": {now.Add(time.Minute)}}, samples: 100, deadline: now.Add(time.Minute), window: trialWindow{start: now.Add(-6 * time.Minute), last: now, progress: now, accepted: 1}}
+		if err := atomicJSON(filepath.Join(dir, "pending.json"), c.pending); err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", "http://miner/api/confirm", strings.NewReader("{}"))
+		r.Header.Set("Content-Type", "application/json")
+		r.AddCookie(&http.Cookie{Name: "paperclip", Value: "test"})
+		w := httptest.NewRecorder()
+		c.handler(w, r)
+		server.Close()
+		if saved == old {
+			if w.Code == 200 || c.pending == nil || c.approved != old {
+				t.Fatal("unverified plan committed")
+			}
+			continue
+		}
+		var plan Tuning
+		b, err := os.ReadFile(filepath.Join(dir, "approved.json"))
+		if w.Code != 200 || err != nil || json.Unmarshal(b, &plan) != nil || plan != next || c.pending != nil {
+			t.Fatal("confirmed plan lost")
+		}
+		if _, err = os.Stat(filepath.Join(dir, "pending.json")); !os.IsNotExist(err) {
+			t.Fatal("stale rollback journal")
+		}
 	}
 }

@@ -26,8 +26,8 @@ func (t Tuning) Validate(previous Tuning) error {
 	if t.Clock > previous.Clock+25 {
 		return errors.New("increase by at most 25 MHz per trial")
 	}
-	if t.Fan < 80 || t.Fan > 100 {
-		return errors.New("fan floor must be 80–100%")
+	if t.Fan < 40 || (t.Mode == "fixed" && t.Fan < 80) || t.Fan > 100 {
+		return errors.New("use 40–100% for curve or 80–100% for fixed speed")
 	}
 	if t.Mode != "fixed" && t.Mode != "curve" {
 		return errors.New("unknown fan mode")

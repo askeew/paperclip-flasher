@@ -17,8 +17,8 @@ func TestFanStartupRecheck(t *testing.T) {
 	}{
 		{"healthy", true, 4700, 4700, nil, true, 1},
 		{"spinup", true, 0, 4700, nil, true, 2},
-		{"stalled", true, 0, 0, nil, false, 2},
-		{"sensor-error", true, 4700, 4700, errors.New("sensor"), false, 2},
+		{"stalled", true, 0, 0, nil, false, 4},
+		{"sensor-error", true, 4700, 4700, errors.New("sensor"), false, 4},
 		{"runtime-fault", false, 0, 4700, nil, false, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -34,7 +34,7 @@ func TestFanStartupRecheck(t *testing.T) {
 				if d != 2*time.Second {
 					t.Fatal(d)
 				}
-			})
+			}, 100)
 			if got != tc.want || reads != tc.reads || waits != tc.reads-1 {
 				t.Fatalf("ready=%v reads=%d waits=%d", got, reads, waits)
 			}
