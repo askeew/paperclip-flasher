@@ -31,6 +31,9 @@ func diskRecover(dir, settingsDir, minerDir string) error {
 }
 
 func writeDiskPlan(dir, settingsDir, minerDir string, plan Tuning) error {
+	return writePlan(dir, settingsDir, minerDir, plan, false)
+}
+func writePlan(dir, settingsDir, minerDir string, plan Tuning, restart bool) error {
 	if err := plan.Validate(); err != nil {
 		return err
 	}
@@ -56,6 +59,16 @@ func writeDiskPlan(dir, settingsDir, minerDir string, plan Tuning) error {
 	for _, name := range []string{"bfgminer.json", ".bfgminer.json"} {
 		path := filepath.Join(minerDir, name)
 		b, e := os.ReadFile(path)
+		first := restart && os.IsNotExist(e)
+		if first {
+			// Firmware 2.2.3 may not have materialized an engine file before
+			// the first pool. Only use the native template on an inspected restart.
+			template := "temp_bfgminer.json"
+			if name[0] == '.' {
+				template = "." + template
+			}
+			b, e = os.ReadFile(filepath.Join(minerDir, template))
+		}
 		if os.IsNotExist(e) && strings.HasPrefix(name, ".") {
 			continue
 		}
@@ -67,6 +80,25 @@ func writeDiskPlan(dir, settingsDir, minerDir string, plan Tuning) error {
 			return e
 		}
 		settings, ok := v["set"].([]any)
+		if first {
+			if old, present := v["pools"]; present {
+				if rows, ok := old.([]any); !ok || len(rows) > 0 {
+					return errPoolRead
+				}
+			}
+			raw, err := os.ReadFile(filepath.Join(settingsDir, "pools.json"))
+			pools, parseErr := parsePools(raw)
+			if err != nil || parseErr != nil || len(pools) == 0 {
+				return errPoolRead
+			}
+			p := pools[0]
+			address, _ := p["url"].(string)
+			worker, _ := p["user"].(string)
+			if !validPool(address, worker) {
+				return errPoolRead
+			}
+			v["pools"] = []map[string]any{{"url": address, "user": worker, "pass": p["pass"], "pool-priority": 0}}
+		}
 		if !ok {
 			return fmt.Errorf("missing native hardware settings")
 		}

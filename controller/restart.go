@@ -131,7 +131,7 @@ func (c *Controller) restoreStoppedPlan(request restartRequest, settings, miner 
 		return errors.New("different safety stop")
 	}
 	safe := Tuning{Clock: 500, Millivolts: c.approved.Millivolts, Fan: 100, Mode: "fixed"}
-	if err := writeDiskPlan(c.dir, settings, miner, safe); err != nil {
+	if err := writePlan(c.dir, settings, miner, safe, true); err != nil {
 		return err
 	}
 	if err := os.Rename(stop, filepath.Join(c.dir, "last-stop.json")); err != nil {

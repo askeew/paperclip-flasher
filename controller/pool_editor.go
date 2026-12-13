@@ -63,10 +63,14 @@ func (c *Controller) savedPools() (poolList, error) {
 	// A new unit can stop before the first pool file is created. Only
 	// initialize it if a readable engine configuration confirms no pools.
 	base := filepath.Join(filepath.Dir(c.dir), "bfgminer")
-	for _, name := range []string{"bfgminer.json", ".bfgminer.json"} {
+	found := false
+	for _, name := range []string{"bfgminer.json", ".bfgminer.json", "temp_bfgminer.json", ".temp_bfgminer.json"} {
 		b, e := os.ReadFile(filepath.Join(base, name))
-		if name[0] == '.' && os.IsNotExist(e) {
+		if os.IsNotExist(e) {
 			continue
+		}
+		if name[0] != '.' {
+			found = true
 		}
 		var cfg map[string]json.RawMessage
 		if e != nil || json.Unmarshal(b, &cfg) != nil || cfg["set"] == nil {
@@ -77,6 +81,9 @@ func (c *Controller) savedPools() (poolList, error) {
 				return nil, errPoolRead
 			}
 		}
+	}
+	if !found {
+		return nil, errPoolRead
 	}
 	return poolList{}, nil
 }
@@ -222,7 +229,12 @@ func (c *Controller) editPools(w http.ResponseWriter, r *http.Request, session s
 	} else {
 		c.token, err = c.login(c.cfg.AdminPassword)
 		if err == nil {
-			_, err = c.native("PUT", "/mcb/pools", next, true)
+			if q.Action == "add" {
+				p := next[len(next)-1]
+				_, err = c.native("PUT", "/mcb/newpool", map[string]any{"url": p["url"], "user": p["user"], "pass": p["pass"]}, true)
+			} else {
+				_, err = c.native("PUT", "/mcb/pools", next, true)
+			}
 			if err == nil {
 				c.engineGrace = time.Now().Add(90 * time.Second)
 			}

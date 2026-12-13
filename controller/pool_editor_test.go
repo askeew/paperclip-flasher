@@ -43,6 +43,13 @@ func TestPoolEditor(t *testing.T) {
 					}
 					b, _ := os.ReadFile(c.poolPath("pools.json"))
 					w.Write(b)
+				case r.URL.Path == "/mcb/newpool" && r.Method == "PUT" && r.Header.Get("Authorization") == "Bearer ok":
+					writes++
+					list, _ := c.savedPools()
+					var entry map[string]any
+					if json.NewDecoder(r.Body).Decode(&entry) != nil || atomicJSON(c.poolPath("pools.json"), append(list, entry)) != nil {
+						w.WriteHeader(500)
+					}
 				case r.URL.Path == "/mcb/pools" && r.Method == "PUT" && r.Header.Get("Authorization") == "Bearer ok":
 					writes++
 					var list poolList
@@ -143,5 +150,46 @@ func TestConfirmEmptyPoolList(t *testing.T) {
 	atomicJSON(file, map[string]any{"set": []string{"a"}})
 	if list, err := c.savedPools(); err != nil || len(list) != 0 {
 		t.Fatal("new miner unavailable")
+	}
+}
+
+func TestFirstPoolBeforeInspectedRestart(t *testing.T) {
+	root := t.TempDir()
+	c := Controller{dir: filepath.Join(root, "paperclip"), halted: true}
+	engine := filepath.Join(root, "bfgminer")
+	settings := c.poolPath("")
+	for _, d := range []string{engine, settings, c.dir} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	atomicJSON(filepath.Join(c.dir, "halted.json"), map[string]string{"reason": "no telemetry"})
+	for _, prefix := range []string{"", "."} {
+		atomicJSON(filepath.Join(engine, prefix+"temp_bfgminer.json"), map[string]any{"set": []string{"intchains_qomo:vfff=0.430000:740:100:100"}})
+		atomicJSON(filepath.Join(settings, prefix+"cpbsetting.json"), map[string]any{})
+	}
+	list, err := c.savedPools()
+	if err != nil || len(list) != 0 {
+		t.Fatal("missing first-run editor", err)
+	}
+	plan := Tuning{430, 500, 100, "fixed"}
+	if writePlan(c.dir, settings, engine, plan, true) == nil {
+		t.Fatal("started without a pool")
+	}
+	next, err := (poolChange{Action: "add", URL: "stratum+tcp://pool.example:3333", User: "worker"}).apply(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.saveStoppedPools(next, "session", poolRevision(list, "session", true, true)); err != nil {
+		t.Fatal(err)
+	}
+	if err = writePlan(c.dir, settings, engine, plan, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bfgminer.json", ".bfgminer.json"} {
+		b, err := os.ReadFile(filepath.Join(engine, name))
+		if err != nil || !bytes.Contains(b, []byte(":500:100:100")) || !bytes.Contains(b, []byte("worker")) {
+			t.Fatal("missing safe plan or pool")
+		}
 	}
 }
