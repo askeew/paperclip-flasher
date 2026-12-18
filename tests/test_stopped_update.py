@@ -10,7 +10,7 @@ class StoppedUpdate(unittest.TestCase):
     def controller(self):
         d = Device.__new__(Device)
         d.command = Mock(return_value="stopped")
-        d._api_once = Mock(return_value=dict(version="0.1.6", halted=True, read_only=True,
+        d._api_once = Mock(return_value=dict(version="0.1.7", halted=True, read_only=True,
                                              restart_queued=False, pending=None))
         d.write = Mock()
         return d

@@ -367,10 +367,10 @@ class Device:
         if self.command(check).strip() != 'stopped':
             raise RuntimeError('Could not verify the active safety stop. No restart requested.')
         state = self._api_once('/api/status')
-        if (not isinstance(state, dict) or state.get('version') not in ('0.1.4','0.1.5','0.1.6')
+        if (not isinstance(state, dict) or state.get('version') not in ('0.1.4','0.1.5','0.1.6','0.1.7')
                 or state.get('halted') is not True or state.get('restart_queued') is not False
                 or state.get('pending') is not None):
-            raise RuntimeError('Cannot verify a stopped Paperclip 0.1.4, 0.1.5 or 0.1.6 controller. Check the dashboard.')
+            raise RuntimeError('Cannot verify a stopped Paperclip 0.1.4–0.1.7 controller. Check the dashboard.')
 
     def _update_stopped(self, root, binary, firmware, backup, progress):
         # Only replace the supervised controller and UI. Do not reapply a power
@@ -400,7 +400,7 @@ class Device:
                 state = self._api_once('/api/status')
             except (OSError, paramiko.SSHException, http.client.HTTPException, ValueError, RuntimeError):
                 continue
-            if state.get('version') == '0.1.6' and state.get('halted') is True and state.get('read_only') is True:
+            if state.get('version') == '0.1.7' and state.get('halted') is True and state.get('read_only') is True:
                 progress('Dashboard updated. Mining remains stopped. Unlock to edit pools. Backup: ' + str(backup))
                 return
         raise RuntimeError('Could not confirm the updated dashboard. Check the safety stop before continuing.')

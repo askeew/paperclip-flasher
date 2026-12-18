@@ -102,7 +102,7 @@ func (c *Controller) nativeOnce(method, path string, body any, auth bool) ([]byt
 	}
 	req, err := http.NewRequest(method, c.backend+path, bytes.NewReader(data))
 	if err != nil {
-		return nil, err
+		return nil, withoutRequestQuery(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if auth {
@@ -110,7 +110,7 @@ func (c *Controller) nativeOnce(method, path string, body any, auth bool) ([]byt
 	}
 	res, err := c.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, withoutRequestQuery(err)
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
@@ -122,6 +122,17 @@ func (c *Controller) nativeOnce(method, path string, body any, auth bool) ([]byt
 	}
 	return b, nil
 }
+
+func withoutRequestQuery(err error) error {
+	var requestErr *url.Error
+	if errors.As(err, &requestErr) {
+		redacted := *requestErr
+		redacted.URL, _, _ = strings.Cut(redacted.URL, "?")
+		return &redacted
+	}
+	return err
+}
+
 func (c *Controller) login(password string) (string, error) {
 	b, e := c.native("GET", "/user/login?username=admin&password="+url.QueryEscape(password), nil, false)
 	if e != nil {
@@ -451,7 +462,7 @@ func (c *Controller) handler(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		jsonReply(w, 200, map[string]any{"version": "0.1.6", "fan_rpm": rpm, "stop_at": stop.At, "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "restart_queued": c.restartQueued, "read_only": c.readOnly, "tuning_ready": c.tuningReady(), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
+		jsonReply(w, 200, map[string]any{"version": "0.1.7", "fan_rpm": rpm, "stop_at": stop.At, "algorithm": c.algorithm, "device": c.device, "approved": c.approved, "pending": c.pending, "restart_queued": c.restartQueued, "read_only": c.readOnly, "tuning_ready": c.tuningReady(), "message": c.message, "halted": c.halted, "stale": time.Since(c.lastGood) > 15*time.Second})
 		return
 	}
 	cookie, e := r.Cookie("paperclip")
